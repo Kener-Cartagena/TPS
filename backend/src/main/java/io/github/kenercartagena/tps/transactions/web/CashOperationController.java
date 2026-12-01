@@ -29,18 +29,6 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Transactions")
 class CashOperationController {
 
-    private static final String KEY_DESCRIPTION = """
-            Unique per operation: generate one (a UUID is recommended) and send it again, \
-            unchanged, when retrying. A retry returns the first result instead of moving \
-            money twice.""";
-
-    private static final String OUTCOMES = """
-            Responses: 201 with the transaction when it completes; 422 Problem Details with \
-            the rule's code (INSUFFICIENT_FUNDS, ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, \
-            CURRENCY_MISMATCH) and the transactionId when it is rejected. A retry with the \
-            same Idempotency-Key gets the same response plus `Idempotent-Replayed: true`; \
-            the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED.""";
-
     private final TransactionEngine engine;
 
     CashOperationController(TransactionEngine engine) {
@@ -50,11 +38,12 @@ class CashOperationController {
     @PostMapping("/deposits")
     @PreAuthorize("hasAuthority('" + Permissions.DEPOSIT_EXECUTE + "')")
     @Operation(summary = "Deposit cash into an account",
-            description = "The account must be ACTIVE and in the given currency. " + OUTCOMES
-                    + " Requires DEPOSIT_EXECUTE.")
+            description = "The account must be ACTIVE and in the given currency. "
+                    + OperationDocs.OUTCOMES + " Rule codes: " + OperationDocs.ACCOUNT_RULES
+                    + ". Requires DEPOSIT_EXECUTE.")
     public ResponseEntity<TransactionView> deposit(@AuthenticationPrincipal Jwt token,
-            @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = KEY_DESCRIPTION)
-            @Pattern(regexp = IdempotencyKey.FORMAT, message = "must be 1 to 64 letters, digits, '.', '_', ':' or '-'")
+            @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = OperationDocs.KEY_DESCRIPTION)
+            @Pattern(regexp = IdempotencyKey.FORMAT, message = OperationDocs.INVALID_KEY)
             String idempotencyKey,
             @Valid @RequestBody CashOperationRequest request, HttpServletResponse response) {
         return submit(request.toDeposit(), idempotencyKey, token, response);
@@ -64,10 +53,11 @@ class CashOperationController {
     @PreAuthorize("hasAuthority('" + Permissions.WITHDRAWAL_EXECUTE + "')")
     @Operation(summary = "Withdraw cash from an account",
             description = "The account must be ACTIVE, in the given currency, and have the "
-                    + "funds. " + OUTCOMES + " Requires WITHDRAWAL_EXECUTE.")
+                    + "funds. " + OperationDocs.OUTCOMES + " Rule codes: INSUFFICIENT_FUNDS, "
+                    + OperationDocs.ACCOUNT_RULES + ". Requires WITHDRAWAL_EXECUTE.")
     public ResponseEntity<TransactionView> withdraw(@AuthenticationPrincipal Jwt token,
-            @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = KEY_DESCRIPTION)
-            @Pattern(regexp = IdempotencyKey.FORMAT, message = "must be 1 to 64 letters, digits, '.', '_', ':' or '-'")
+            @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = OperationDocs.KEY_DESCRIPTION)
+            @Pattern(regexp = IdempotencyKey.FORMAT, message = OperationDocs.INVALID_KEY)
             String idempotencyKey,
             @Valid @RequestBody CashOperationRequest request, HttpServletResponse response) {
         return submit(request.toWithdrawal(), idempotencyKey, token, response);

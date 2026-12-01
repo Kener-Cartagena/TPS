@@ -16,7 +16,11 @@ public enum TransactionsErrorCode implements ErrorCode {
     /** 422: the transaction is in a currency different from its account's. */
     CURRENCY_MISMATCH,
     /** 422: the account does not have enough available funds. */
-    INSUFFICIENT_FUNDS;
+    INSUFFICIENT_FUNDS,
+    /** 422: the transaction to reverse was already reversed. */
+    TRANSACTION_ALREADY_REVERSED,
+    /** 422: the transaction cannot be reversed: it did not complete, or it is a reversal. */
+    TRANSACTION_NOT_REVERSIBLE;
 
     @Override
     public String code() {

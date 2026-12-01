@@ -19,14 +19,15 @@ import org.hibernate.annotations.UuidGenerator;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One financial operation and its outcome. The schema is defined by migration {@code V6}.
+ * One financial operation and its outcome. The schema is defined by migrations {@code V6}
+ * and {@code V7}.
  *
- * <p>What was requested (type, amount, accounts, idempotency key, fingerprint, who and
- * when) never changes after creation. Only the status moves, through {@link #start},
- * {@link #complete} and {@link #reject}, each following {@link TransactionStatus} and
- * {@link TransactionType#uses}; each returns the history record to store. A transition
- * that breaks those rules is a bug in the engine, never a client error, so it throws
- * {@link IllegalStateException}.
+ * <p>What was requested (type, amount, accounts, the transaction it reverses, idempotency
+ * key, fingerprint, who and when) never changes after creation. Only the status moves,
+ * through {@link #start}, {@link #complete}, {@link #reject} and {@link #markReversed},
+ * each following {@link TransactionStatus} and {@link TransactionType#uses}; each returns
+ * the history record to store. A transition that breaks those rules is a bug in the
+ * engine, never a client error, so it throws {@link IllegalStateException}.
  */
 @Entity
 @Table(name = "transactions")
@@ -63,6 +64,11 @@ public class Transaction {
     @Column(updatable = false)
     private @Nullable UUID destinationAccountId;
 
+    /** The transaction a reversal undoes; only for {@link TransactionType#REVERSAL}. */
+    @Column(updatable = false)
+    private @Nullable UUID reversedTransactionId;
+
+    /** The client's note; for a reversal, its reason (required). */
     @Column(length = MAX_DESCRIPTION_LENGTH, updatable = false)
     private @Nullable String description;
 
@@ -99,16 +105,23 @@ public class Transaction {
     }
 
     private Transaction(TransactionType type, Money amount, @Nullable UUID sourceAccountId,
-            @Nullable UUID destinationAccountId, @Nullable String description, IdempotencyKey key,
-            RequestFingerprint fingerprint, UUID createdBy, Instant now) {
+            @Nullable UUID destinationAccountId, @Nullable UUID reversedTransactionId,
+            @Nullable String description, IdempotencyKey key, RequestFingerprint fingerprint,
+            UUID createdBy, Instant now) {
         Objects.requireNonNull(type, "type");
         Objects.requireNonNull(amount, "amount");
         if (!amount.isPositive()) {
             throw new IllegalArgumentException("The amount of a transaction must be positive");
         }
-        if (type.hasSource() != (sourceAccountId != null)
-                || type.hasDestination() != (destinationAccountId != null)) {
+        if (!type.acceptsAccounts(sourceAccountId, destinationAccountId)) {
             throw new IllegalArgumentException("Wrong accounts for a " + type);
+        }
+        boolean reversal = type == TransactionType.REVERSAL;
+        if (reversal != (reversedTransactionId != null)) {
+            throw new IllegalArgumentException("Only a reversal, and every reversal, has an original");
+        }
+        if (reversal && description == null) {
+            throw new IllegalArgumentException("A reversal must give its reason");
         }
         if (description != null
                 && (description.isBlank() || description.length() > MAX_DESCRIPTION_LENGTH)) {
@@ -120,6 +133,7 @@ public class Transaction {
         this.currency = amount.currency();
         this.sourceAccountId = sourceAccountId;
         this.destinationAccountId = destinationAccountId;
+        this.reversedTransactionId = reversedTransactionId;
         this.description = description;
         this.idempotencyKey = key.value();
         this.requestHash = fingerprint.value();
@@ -131,13 +145,17 @@ public class Transaction {
     /**
      * A new transaction in status {@code CREATED}. Save it, then store
      * {@link TransactionStatusChange#creation} as the first entry of its history.
+     *
+     * @param reversedTransactionId the transaction a reversal undoes; {@code null} for
+     *                              every other type
+     * @param description           the client's note; required for a reversal (its reason)
      */
     public static Transaction create(TransactionType type, Money amount,
             @Nullable UUID sourceAccountId, @Nullable UUID destinationAccountId,
-            @Nullable String description, IdempotencyKey key, RequestFingerprint fingerprint,
-            UUID createdBy, Instant now) {
-        return new Transaction(type, amount, sourceAccountId, destinationAccountId, description,
-                key, fingerprint, createdBy, now);
+            @Nullable UUID reversedTransactionId, @Nullable String description, IdempotencyKey key,
+            RequestFingerprint fingerprint, UUID createdBy, Instant now) {
+        return new Transaction(type, amount, sourceAccountId, destinationAccountId,
+                reversedTransactionId, description, key, fingerprint, createdBy, now);
     }
 
     // ---- Lifecycle -----------------------------------------------------------------
@@ -174,6 +192,14 @@ public class Transaction {
         this.rejectionDetail = truncate(detail, MAX_REJECTION_DETAIL_LENGTH);
         this.processedAt = now;
         return change;
+    }
+
+    /**
+     * {@code COMPLETED → REVERSED}: a reversal moved the money back. Its own journal entry
+     * and outcome time stay: they record what happened when it was executed.
+     */
+    public TransactionStatusChange markReversed(@Nullable UUID actorId, Instant now) {
+        return changeTo(TransactionStatus.REVERSED, null, actorId, now);
     }
 
     private TransactionStatusChange changeTo(TransactionStatus target, @Nullable String reason,
@@ -221,6 +247,10 @@ public class Transaction {
 
     public @Nullable UUID getDestinationAccountId() {
         return destinationAccountId;
+    }
+
+    public @Nullable UUID getReversedTransactionId() {
+        return reversedTransactionId;
     }
 
     public @Nullable String getDescription() {

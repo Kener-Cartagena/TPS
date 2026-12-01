@@ -21,12 +21,16 @@ import org.springframework.stereotype.Service;
  * gets the result of the first one, and nothing is processed again:
  *
  * <ul>
- *   <li>same key, same request: the stored transaction, marked as replayed;</li>
+ *   <li>same key, same request: the stored transaction (in its current state: it may
+ *       have been reversed since), marked as replayed;</li>
  *   <li>same key, different request: {@code 422 IDEMPOTENCY_KEY_REUSED};</li>
  *   <li>same key, at the same time: the database makes the second request wait on the
  *       unique key until the first one commits; its insert then fails, and it returns the
  *       transaction of the first one.</li>
  * </ul>
+ *
+ * <p>A reversal is submitted like any other operation ({@link #reverse}): its request is
+ * built from the stored original, so its retries are recognized the same way.
  *
  * <p>Deliberately <strong>not</strong> {@code @Transactional}: the processing runs in its
  * own database transaction, and when a duplicate key aborts it, this class must still be
@@ -67,6 +71,26 @@ public class TransactionEngine {
                     .map(winner -> replay(winner, fingerprint))
                     .orElseThrow(() -> ex);
         }
+    }
+
+    /**
+     * Reverses a transaction: processes, once per idempotency key, a {@code REVERSAL} that
+     * moves its amount back. Whether it can be reversed is checked while processing; a
+     * refusal ({@code TRANSACTION_ALREADY_REVERSED}, {@code TRANSACTION_NOT_REVERSIBLE},
+     * {@code INSUFFICIENT_FUNDS}, ...) is a {@code REJECTED} reversal, recorded.
+     *
+     * @param reason why the transaction is reversed; required
+     * @throws io.github.kenercartagena.tps.shared.error.ResourceNotFoundException
+     *         {@code TRANSACTION_NOT_FOUND} if there is no such transaction (nothing is
+     *         recorded)
+     * @throws BusinessRuleViolationException {@code IDEMPOTENCY_KEY_REUSED} if the key was
+     *         used for a different request
+     */
+    public TransactionOutcome reverse(UUID transactionId, String reason, IdempotencyKey key,
+            UUID actorId) {
+        Transaction original = transactions.findById(transactionId)
+                .orElseThrow(() -> TransactionQueries.notFound(transactionId));
+        return submit(TransactionRequest.reversalOf(original, reason), key, actorId);
     }
 
     private TransactionOutcome replay(Transaction previous, RequestFingerprint fingerprint) {
