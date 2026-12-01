@@ -19,3 +19,6 @@ desktop.ini
 
 # Logs
 *.log
+
+# Personal study notes and exercises (local only, never pushed)
+clases/

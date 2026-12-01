@@ -1,13 +1,14 @@
 /**
  * Transactions module: the transaction engine of TPS.
  *
- * <p>Every financial operation requested through the API (a deposit, a withdrawal; later
- * transfers, reversals and payments) becomes a <em>transaction</em> with a controlled
+ * <p>Every financial operation requested through the API (a deposit, a withdrawal, a
+ * transfer, a reversal; later payments) becomes a <em>transaction</em> with a controlled
  * lifecycle. The engine checks the accounts and the funds, posts the journal entry to the
  * ledger, and records the outcome, all in one database transaction. Retries are safe:
  * every request carries an idempotency key, and a repeated key returns the result of the
- * first request instead of moving money again. See {@code docs/transactions.md} and
- * ADR 0007.
+ * first request instead of moving money again. A completed transaction is corrected by a
+ * reversal, a transaction of its own; nothing is ever changed or deleted. See
+ * {@code docs/transactions.md}, ADR 0007 and ADR 0008.
  *
  * <ul>
  *   <li>{@code transactions.domain} (internal) — the {@code Transaction} aggregate, its

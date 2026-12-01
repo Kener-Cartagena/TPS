@@ -75,4 +75,49 @@ class IdempotencyTests {
         assertThat(TransactionRequest.withdrawal(ACCOUNT, Money.of("10.00", Currency.HNL), null).fingerprint())
                 .isNotEqualTo(base.fingerprint());
     }
+
+    /**
+     * Phase 4 stored the fingerprints of deposits and withdrawals made of these six parts.
+     * They must not change: a retry of a request made before an upgrade would otherwise be
+     * refused as {@code IDEMPOTENCY_KEY_REUSED}.
+     */
+    @Test
+    void theFingerprintOfADepositOrWithdrawalNeverChanges() {
+        Money amount = Money.of("10.00", Currency.HNL);
+
+        assertThat(TransactionRequest.deposit(ACCOUNT, amount, "Rent").fingerprint()).isEqualTo(
+                RequestFingerprint.of(TransactionType.DEPOSIT, "10.00", Currency.HNL, null, ACCOUNT, "Rent"));
+        assertThat(TransactionRequest.withdrawal(ACCOUNT, amount, null).fingerprint()).isEqualTo(
+                RequestFingerprint.of(TransactionType.WITHDRAWAL, "10.00", Currency.HNL, ACCOUNT, null, null));
+    }
+
+    @Test
+    void aTransferInTheOtherDirectionIsADifferentRequest() {
+        UUID other = UUID.randomUUID();
+        Money amount = Money.of("10.00", Currency.HNL);
+
+        assertThat(TransactionRequest.transfer(ACCOUNT, other, amount, null).fingerprint())
+                .isNotEqualTo(TransactionRequest.transfer(other, ACCOUNT, amount, null).fingerprint());
+    }
+
+    @Test
+    void aReversalIsIdentifiedByItsOriginalAndItsReason() {
+        UUID original = UUID.randomUUID();
+        TransactionRequest base = reversal(original, "Duplicated");
+
+        assertThat(reversal(original, " Duplicated ").fingerprint()).isEqualTo(base.fingerprint());
+        assertThat(reversal(UUID.randomUUID(), "Duplicated").fingerprint()).isNotEqualTo(base.fingerprint());
+        assertThat(reversal(original, "Wrong account").fingerprint()).isNotEqualTo(base.fingerprint());
+    }
+
+    @Test
+    void aReversalMustGiveItsReason() {
+        assertThatThrownBy(() -> reversal(UUID.randomUUID(), "   "))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private static TransactionRequest reversal(UUID original, String reason) {
+        return new TransactionRequest(TransactionType.REVERSAL, Money.of("10.00", Currency.HNL), ACCOUNT,
+                null, original, reason);
+    }
 }

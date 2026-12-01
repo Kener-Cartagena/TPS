@@ -7,6 +7,7 @@ import io.github.kenercartagena.tps.shared.money.Currency;
 import io.github.kenercartagena.tps.shared.money.Money;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -14,6 +15,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 class TransactionTests {
 
     private static final UUID ACCOUNT = UUID.randomUUID();
+    private static final UUID OTHER_ACCOUNT = UUID.randomUUID();
+    private static final UUID ORIGINAL = UUID.randomUUID();
     private static final UUID ACTOR = UUID.randomUUID();
     private static final Instant NOW = Instant.parse("2026-11-25T15:00:00Z");
     private static final Instant LATER = NOW.plusSeconds(1);
@@ -26,6 +29,7 @@ class TransactionTests {
         assertThat(deposit.getAmount()).isEqualTo(Money.of("1250.50", Currency.HNL));
         assertThat(deposit.getDestinationAccountId()).isEqualTo(ACCOUNT);
         assertThat(deposit.getSourceAccountId()).isNull();
+        assertThat(deposit.getReversedTransactionId()).isNull();
         assertThat(deposit.getCreatedBy()).isEqualTo(ACTOR);
         assertThat(deposit.getProcessedAt()).isNull();
     }
@@ -38,11 +42,35 @@ class TransactionTests {
 
     @Test
     void eachTypeUsesItsOwnAccounts() {
-        assertThatThrownBy(() -> Transaction.create(TransactionType.DEPOSIT, hnl("1.00"), ACCOUNT,
-                null, null, key(), fingerprint(), ACTOR, NOW))
+        assertThatThrownBy(() -> create(TransactionType.DEPOSIT, ACCOUNT, null, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> Transaction.create(TransactionType.WITHDRAWAL, hnl("1.00"), null,
-                ACCOUNT, null, key(), fingerprint(), ACTOR, NOW))
+        assertThatThrownBy(() -> create(TransactionType.WITHDRAWAL, null, ACCOUNT, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> create(TransactionType.TRANSFER, ACCOUNT, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> create(TransactionType.TRANSFER, ACCOUNT, ACCOUNT, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aTransferMovesMoneyBetweenTwoDifferentAccounts() {
+        Transaction transfer = create(TransactionType.TRANSFER, ACCOUNT, OTHER_ACCOUNT, null, "Rent");
+
+        assertThat(transfer.getSourceAccountId()).isEqualTo(ACCOUNT);
+        assertThat(transfer.getDestinationAccountId()).isEqualTo(OTHER_ACCOUNT);
+    }
+
+    @Test
+    void everyReversalAndOnlyAReversalPointsToItsOriginalAndGivesItsReason() {
+        Transaction reversal = create(TransactionType.REVERSAL, ACCOUNT, null, ORIGINAL, "Duplicated");
+        assertThat(reversal.getReversedTransactionId()).isEqualTo(ORIGINAL);
+        assertThat(reversal.getDescription()).isEqualTo("Duplicated");
+
+        assertThatThrownBy(() -> create(TransactionType.REVERSAL, ACCOUNT, null, null, "Duplicated"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> create(TransactionType.REVERSAL, ACCOUNT, null, ORIGINAL, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> create(TransactionType.DEPOSIT, null, ACCOUNT, ORIGINAL, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -82,6 +110,46 @@ class TransactionTests {
     }
 
     @Test
+    void aCompletedTransactionCanBeMarkedReversedAndKeepsItsJournalEntry() {
+        Transaction deposit = saved(deposit("10.00"));
+        UUID entry = UUID.randomUUID();
+        deposit.start(ACTOR, NOW);
+        deposit.complete(entry, ACTOR, NOW);
+
+        TransactionStatusChange reversed = deposit.markReversed(ACTOR, LATER);
+
+        assertThat(reversed.getFromStatus()).isEqualTo(TransactionStatus.COMPLETED);
+        assertThat(reversed.getToStatus()).isEqualTo(TransactionStatus.REVERSED);
+        assertThat(deposit.getStatus()).isEqualTo(TransactionStatus.REVERSED);
+        assertThat(deposit.getJournalEntryId()).isEqualTo(entry);
+        assertThat(deposit.getProcessedAt()).isEqualTo(NOW);
+        assertThat(deposit.getUpdatedAt()).isEqualTo(LATER);
+        assertThatThrownBy(() -> deposit.markReversed(ACTOR, LATER))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void onlyACompletedTransactionCanBeMarkedReversed() {
+        Transaction rejected = saved(withdrawal("10.00"));
+        rejected.start(ACTOR, NOW);
+        rejected.reject("INSUFFICIENT_FUNDS", "No funds.", ACTOR, NOW);
+
+        assertThatThrownBy(() -> rejected.markReversed(ACTOR, LATER))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aReversalCannotBeReversed() {
+        Transaction reversal = saved(create(TransactionType.REVERSAL, ACCOUNT, null, ORIGINAL, "Error"));
+        reversal.start(ACTOR, NOW);
+        reversal.complete(UUID.randomUUID(), ACTOR, NOW);
+
+        assertThatThrownBy(() -> reversal.markReversed(ACTOR, LATER))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("REVERSAL cannot change from COMPLETED to REVERSED");
+    }
+
+    @Test
     void anOutcomeIsFinal() {
         Transaction deposit = saved(deposit("10.00"));
         deposit.start(ACTOR, NOW);
@@ -115,12 +183,18 @@ class TransactionTests {
     // ---- Helpers -------------------------------------------------------------------
 
     private static Transaction deposit(String amount) {
-        return Transaction.create(TransactionType.DEPOSIT, hnl(amount), null, ACCOUNT, null, key(),
-                fingerprint(), ACTOR, NOW);
+        return Transaction.create(TransactionType.DEPOSIT, hnl(amount), null, ACCOUNT, null, null,
+                key(), fingerprint(), ACTOR, NOW);
     }
 
     private static Transaction withdrawal(String amount) {
-        return Transaction.create(TransactionType.WITHDRAWAL, hnl(amount), ACCOUNT, null, null, key(),
+        return Transaction.create(TransactionType.WITHDRAWAL, hnl(amount), ACCOUNT, null, null, null,
+                key(), fingerprint(), ACTOR, NOW);
+    }
+
+    private static Transaction create(TransactionType type, @Nullable UUID source,
+            @Nullable UUID destination, @Nullable UUID reversed, @Nullable String description) {
+        return Transaction.create(type, hnl("1.00"), source, destination, reversed, description, key(),
                 fingerprint(), ACTOR, NOW);
     }
 

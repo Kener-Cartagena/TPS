@@ -1,5 +1,11 @@
 package io.github.kenercartagena.tps.transactions;
 
+import static io.github.kenercartagena.tps.transactions.TransactionsApi.DEPOSITS;
+import static io.github.kenercartagena.tps.transactions.TransactionsApi.REPLAYED;
+import static io.github.kenercartagena.tps.transactions.TransactionsApi.TRANSACTIONS;
+import static io.github.kenercartagena.tps.transactions.TransactionsApi.WITHDRAWALS;
+import static io.github.kenercartagena.tps.transactions.TransactionsApi.cash;
+import static io.github.kenercartagena.tps.transactions.TransactionsApi.newKey;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kenercartagena.tps.TestcontainersConfiguration;
@@ -7,13 +13,12 @@ import io.github.kenercartagena.tps.identity.TestUsers;
 import io.github.kenercartagena.tps.identity.domain.Role;
 import io.github.kenercartagena.tps.identity.security.SecurityProperties;
 import io.github.kenercartagena.tps.ledger.application.LedgerVerifier;
-import java.time.Instant;
-import java.util.HashMap;
+import io.github.kenercartagena.tps.transactions.TransactionsApi.AccountRef;
+import io.github.kenercartagena.tps.transactions.TransactionsApi.ProblemBody;
+import io.github.kenercartagena.tps.transactions.TransactionsApi.TransactionBody;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ThreadLocalRandom;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -39,11 +44,6 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class TransactionsIntegrationTests {
 
-    private static final String DEPOSITS = "/api/v1/deposits";
-    private static final String WITHDRAWALS = "/api/v1/withdrawals";
-    private static final String TRANSACTIONS = "/api/v1/transactions";
-    private static final String REPLAYED = "Idempotent-Replayed";
-
     @Autowired
     private RestTestClient client;
 
@@ -53,12 +53,14 @@ class TransactionsIntegrationTests {
     @Autowired
     private LedgerVerifier verifier;
 
+    private TransactionsApi api;
     private String operator;
     private String otherOperator;
     private String auditor;
 
     @BeforeAll
     void createUsers() {
+        api = new TransactionsApi(client);
         TestUsers users = new TestUsers(client, securityProperties);
         operator = users.tokenFor(Role.OPERATOR);
         otherOperator = users.tokenFor(Role.OPERATOR);
@@ -394,106 +396,38 @@ class TransactionsIntegrationTests {
 
     /** @return the id of the rejected transaction, from the error response */
     private UUID rejected(String path, AccountRef account, String amount, String code, String currency) {
-        ProblemBody problem = post(operator, path, newKey(), cash(account.id(), amount, currency, null))
+        return post(operator, path, newKey(), cash(account.id(), amount, currency, null))
                 .expectStatus().isEqualTo(422)
                 .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)
-                .expectBody(ProblemBody.class).returnResult().getResponseBody();
-        assertThat(problem.code()).isEqualTo(code);
-        assertThat(problem.transactionId()).isNotNull();
-        return problem.transactionId();
+                .expectBody(ProblemBody.class).returnResult().getResponseBody()
+                .assertRejectedWith(code);
     }
 
     private ResponseSpec post(String token, String path, String key, Map<String, Object> body) {
-        return client.post().uri(path)
-                .headers(h -> {
-                    h.setBearerAuth(token);
-                    h.set("Idempotency-Key", key);
-                })
-                .contentType(MediaType.APPLICATION_JSON).body(body)
-                .exchange();
+        return api.post(token, path, key, body);
     }
 
     private ResponseSpec get(String token, String uri) {
-        return client.get().uri(uri).headers(h -> h.setBearerAuth(token)).exchange();
+        return api.get(token, uri);
     }
 
     private TransactionBody transaction(UUID id) {
-        return get(auditor, TRANSACTIONS + "/" + id).expectStatus().isOk()
-                .expectBody(TransactionBody.class).returnResult().getResponseBody();
+        return api.transaction(auditor, id);
     }
 
     private List<String> lifecycleOf(UUID transactionId) {
-        StatusChangeBody[] history = get(auditor, TRANSACTIONS + "/" + transactionId + "/status-history")
-                .expectStatus().isOk()
-                .expectBody(StatusChangeBody[].class).returnResult().getResponseBody();
-        return java.util.Arrays.stream(history).map(StatusChangeBody::toStatus).toList();
+        return api.lifecycleOf(auditor, transactionId);
     }
 
     private void assertBalance(AccountRef account, String expected) {
-        get(operator, "/api/v1/accounts/" + account.id() + "/balance")
-                .expectStatus().isOk()
-                .expectBody()
-                .jsonPath("$.ledgerBalance").isEqualTo(expected)
-                .jsonPath("$.availableBalance").isEqualTo(expected);
+        api.assertBalance(operator, account, expected);
     }
 
     private void changeStatus(AccountRef account, String status) {
-        client.put().uri("/api/v1/accounts/" + account.id() + "/status").headers(h -> h.setBearerAuth(operator))
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("status", status, "reason", "Integration test"))
-                .exchange()
-                .expectStatus().isOk();
+        api.changeStatus(operator, account, status);
     }
 
     private AccountRef newAccount(String currency) {
-        UUID holderId = client.post().uri("/api/v1/account-holders").headers(h -> h.setBearerAuth(operator))
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("holderType", "PERSON", "fullName", "Transactions Test",
-                        "documentType", "DNI",
-                        "documentNumber", "0801" + ThreadLocalRandom.current().nextLong(100_000_000L, 1_000_000_000L)))
-                .exchange()
-                .expectStatus().isCreated()
-                .expectBody(IdBody.class).returnResult().getResponseBody().id();
-        return client.post().uri("/api/v1/accounts").headers(h -> h.setBearerAuth(operator))
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("holderId", holderId, "type", "SAVINGS", "currency", currency))
-                .exchange()
-                .expectStatus().isCreated()
-                .expectBody(AccountRef.class).returnResult().getResponseBody();
-    }
-
-    private static Map<String, Object> cash(UUID accountId, String amount, String currency,
-            @Nullable String description) {
-        Map<String, Object> body = new HashMap<>();
-        body.put("accountId", accountId);
-        body.put("amount", amount);
-        body.put("currency", currency);
-        if (description != null) {
-            body.put("description", description);
-        }
-        return body;
-    }
-
-    private static String newKey() {
-        return UUID.randomUUID().toString();
-    }
-
-    record IdBody(UUID id) {
-    }
-
-    record AccountRef(UUID id, String currency) {
-    }
-
-    record TransactionBody(UUID id, String type, String status, String amount, String currency,
-            @Nullable UUID sourceAccountId, @Nullable UUID destinationAccountId,
-            @Nullable String description, @Nullable UUID journalEntryId,
-            @Nullable String rejectionCode, @Nullable String rejectionDetail, UUID createdBy,
-            Instant createdAt, @Nullable Instant processedAt) {
-    }
-
-    record ProblemBody(String code, String detail, @Nullable UUID transactionId) {
-    }
-
-    record StatusChangeBody(@Nullable String fromStatus, String toStatus, @Nullable String reason) {
+        return api.newAccount(operator, currency);
     }
 }

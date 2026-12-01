@@ -684,6 +684,18 @@
         "required" : [ "documentNumber", "documentType", "fullName", "holderType" ],
         "type" : "object"
       },
+      "ReversalRequest" : {
+        "properties" : {
+          "reason" : {
+            "example" : "Deposit registered twice by mistake",
+            "maxLength" : 200,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "reason" ],
+        "type" : "object"
+      },
       "TokenResponse" : {
         "properties" : {
           "accessToken" : {
@@ -769,6 +781,10 @@
           "rejectionDetail" : {
             "type" : "string"
           },
+          "reversedTransactionId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
           "sourceAccountId" : {
             "format" : "uuid",
             "type" : "string"
@@ -778,7 +794,7 @@
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "DEPOSIT", "WITHDRAWAL" ],
+            "enum" : [ "DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL" ],
             "type" : "string"
           },
           "updatedAt" : {
@@ -786,6 +802,35 @@
             "type" : "string"
           }
         },
+        "type" : "object"
+      },
+      "TransferRequest" : {
+        "properties" : {
+          "amount" : {
+            "example" : "1250.50",
+            "pattern" : "^[0-9]{1,17}(\\.[0-9]{1,2})?$",
+            "type" : "string"
+          },
+          "currency" : {
+            "enum" : [ "HNL", "USD" ],
+            "type" : "string"
+          },
+          "description" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "(?s).*\\S.*",
+            "type" : "string"
+          },
+          "destinationAccountId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "sourceAccountId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "amount", "currency", "destinationAccountId", "sourceAccountId" ],
         "type" : "object"
       },
       "UserView" : {
@@ -1278,7 +1323,7 @@
     },
     "/api/v1/deposits" : {
       "post" : {
-        "description" : "The account must be ACTIVE and in the given currency. Responses: 201 with the transaction when it completes; 422 Problem Details with the rule's code (INSUFFICIENT_FUNDS, ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, CURRENCY_MISMATCH) and the transactionId when it is rejected. A retry with the same Idempotency-Key gets the same response plus `Idempotent-Replayed: true`; the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED. Requires DEPOSIT_EXECUTE.",
+        "description" : "The account must be ACTIVE and in the given currency. Responses: 201 with the transaction when it completes; 422 Problem Details with the rule's code and the transactionId when it is rejected. A retry with the same Idempotency-Key gets the same response plus `Idempotent-Replayed: true`; the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED. Rule codes: ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, CURRENCY_MISMATCH. Requires DEPOSIT_EXECUTE.",
         "operationId" : "deposit",
         "parameters" : [ {
           "description" : "Unique per operation: generate one (a UUID is recommended) and send it again, unchanged, when retrying. A retry returns the first result instead of moving money twice.",
@@ -1488,7 +1533,7 @@
     },
     "/api/v1/transactions" : {
       "get" : {
-        "description" : "Newest first, completed and rejected alike. Optional filters: accountId (money in or out of that account), type, status. Requires TRANSACTION_READ.",
+        "description" : "Newest first, whatever their outcome. Optional filters: accountId (money in or out of that account), type, status. Requires TRANSACTION_READ.",
         "operationId" : "list_3",
         "parameters" : [ {
           "in" : "query",
@@ -1503,7 +1548,7 @@
           "name" : "type",
           "required" : false,
           "schema" : {
-            "enum" : [ "DEPOSIT", "WITHDRAWAL" ],
+            "enum" : [ "DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL" ],
             "type" : [ "string", "null" ]
           }
         }, {
@@ -1581,6 +1626,84 @@
         "tags" : [ "Transactions" ]
       }
     },
+    "/api/v1/transactions/{transactionId}/reversals" : {
+      "get" : {
+        "description" : "Oldest first: the completed reversal, if any, and the rejected attempts. Requires TRANSACTION_READ.",
+        "operationId" : "reversals",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "transactionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/TransactionView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List the reversals of a transaction",
+        "tags" : [ "Transactions" ]
+      },
+      "post" : {
+        "description" : "Moves the amount of a COMPLETED deposit, withdrawal or transfer back, with a new REVERSAL transaction and journal entry, and marks the original REVERSED; the original entry is kept. The accounts must be ACTIVE, and the one debited now must have the funds. 404 if the transaction does not exist. Responses: 201 with the transaction when it completes; 422 Problem Details with the rule's code and the transactionId when it is rejected. A retry with the same Idempotency-Key gets the same response plus `Idempotent-Replayed: true`; the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED. Rule codes: TRANSACTION_ALREADY_REVERSED, TRANSACTION_NOT_REVERSIBLE, INSUFFICIENT_FUNDS, ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, CURRENCY_MISMATCH. Requires REVERSAL_EXECUTE.",
+        "operationId" : "reverse",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "transactionId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "description" : "Unique per operation: generate one (a UUID is recommended) and send it again, unchanged, when retrying. A retry returns the first result instead of moving money twice.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[A-Za-z0-9._:-]{1,64}$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReversalRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TransactionView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Reverse a transaction",
+        "tags" : [ "Transactions" ]
+      }
+    },
     "/api/v1/transactions/{transactionId}/status-history" : {
       "get" : {
         "description" : "Every status it went through, oldest first; the first entry is its creation. Requires TRANSACTION_READ.",
@@ -1610,6 +1733,46 @@
           }
         },
         "summary" : "Get the status history of a transaction",
+        "tags" : [ "Transactions" ]
+      }
+    },
+    "/api/v1/transfers" : {
+      "post" : {
+        "description" : "Both accounts must be ACTIVE and in the given currency, and the source must have the funds; the debit and the credit happen together or not at all. The accounts must be different (400). Responses: 201 with the transaction when it completes; 422 Problem Details with the rule's code and the transactionId when it is rejected. A retry with the same Idempotency-Key gets the same response plus `Idempotent-Replayed: true`; the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED. Rule codes: INSUFFICIENT_FUNDS, ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, CURRENCY_MISMATCH. Requires TRANSFER_EXECUTE.",
+        "operationId" : "transfer",
+        "parameters" : [ {
+          "description" : "Unique per operation: generate one (a UUID is recommended) and send it again, unchanged, when retrying. A retry returns the first result instead of moving money twice.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[A-Za-z0-9._:-]{1,64}$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TransferRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TransactionView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Transfer money between two accounts",
         "tags" : [ "Transactions" ]
       }
     },
@@ -1834,7 +1997,7 @@
     },
     "/api/v1/withdrawals" : {
       "post" : {
-        "description" : "The account must be ACTIVE, in the given currency, and have the funds. Responses: 201 with the transaction when it completes; 422 Problem Details with the rule's code (INSUFFICIENT_FUNDS, ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, CURRENCY_MISMATCH) and the transactionId when it is rejected. A retry with the same Idempotency-Key gets the same response plus `Idempotent-Replayed: true`; the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED. Requires WITHDRAWAL_EXECUTE.",
+        "description" : "The account must be ACTIVE, in the given currency, and have the funds. Responses: 201 with the transaction when it completes; 422 Problem Details with the rule's code and the transactionId when it is rejected. A retry with the same Idempotency-Key gets the same response plus `Idempotent-Replayed: true`; the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED. Rule codes: INSUFFICIENT_FUNDS, ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, CURRENCY_MISMATCH. Requires WITHDRAWAL_EXECUTE.",
         "operationId" : "withdraw",
         "parameters" : [ {
           "description" : "Unique per operation: generate one (a UUID is recommended) and send it again, unchanged, when retrying. A retry returns the first result instead of moving money twice.",

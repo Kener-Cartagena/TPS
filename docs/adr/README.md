@@ -13,6 +13,7 @@ accepted — if a decision changes, a new ADR supersedes the old one.
 | [0005](0005-authentication-and-authorization.md) | Authentication and authorization | Accepted |
 | [0006](0006-double-entry-ledger.md) | Double-entry ledger and customer accounts | Accepted |
 | [0007](0007-transaction-engine-and-idempotency.md) | Transaction engine and idempotency | Accepted |
+| [0008](0008-transfers-and-reversals.md) | Internal transfers and reversals | Accepted |
 
 New ADRs: copy the structure of an existing one, use the next number, and add
 it to this table.

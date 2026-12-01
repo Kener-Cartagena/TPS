@@ -12,8 +12,9 @@ package io.github.kenercartagena.tps.transactions.domain;
  * </pre>
  *
  * <p>Which of them a transaction actually goes through depends on its type
- * ({@link TransactionType#uses}): deposits and withdrawals are processed at once and never
- * wait, so they never are {@code PENDING}.
+ * ({@link TransactionType#uses}): deposits, withdrawals, transfers and reversals are
+ * processed at once and never wait, so they never are {@code PENDING}; a reversal cannot
+ * be reversed, so it never is {@code REVERSED}.
  *
  * <p>{@code REJECTED} and {@code FAILED} both mean "no money moved", for different
  * reasons: a rejection is a business rule that refused the operation (insufficient funds,
@@ -34,7 +35,7 @@ public enum TransactionStatus {
     FAILED,
     /** Refused by a business rule; no money moved. */
     REJECTED,
-    /** Undone by a reversal, which moved the money back (Phase 5). */
+    /** Undone by a reversal (a transaction of its own), which moved the money back. */
     REVERSED;
 
     /** Whether a transaction in this status may change to the target status. */
