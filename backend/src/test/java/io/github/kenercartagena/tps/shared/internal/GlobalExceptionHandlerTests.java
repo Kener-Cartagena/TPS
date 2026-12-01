@@ -8,6 +8,7 @@ import io.github.kenercartagena.tps.shared.error.AuthenticationFailedException;
 import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
 import io.github.kenercartagena.tps.shared.error.ConflictException;
 import io.github.kenercartagena.tps.shared.error.ErrorCode;
+import io.github.kenercartagena.tps.shared.error.ExternalServiceException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -114,6 +115,14 @@ class GlobalExceptionHandlerTests {
         MvcTestResult result = mvc.get().uri(BASE + "/conflict").exchange();
 
         assertProblem(result, HttpStatus.CONFLICT, "SAMPLE_CONFLICT");
+    }
+
+    @Test
+    void externalServiceFailureReturns502WithItsProperties() {
+        MvcTestResult result = mvc.get().uri(BASE + "/external-service").exchange();
+
+        assertProblem(result, HttpStatus.BAD_GATEWAY, "SAMPLE_PROVIDER_FAILED");
+        assertThat(result).bodyJson().extractingPath("$.providerCode").isEqualTo("UPSTREAM_DOWN");
     }
 
     @Test
@@ -244,7 +253,8 @@ class GlobalExceptionHandlerTests {
     // ---- Test-only fixtures ------------------------------------------------------
 
     enum TestErrorCode implements ErrorCode {
-        SAMPLE_NOT_FOUND, SAMPLE_RULE_BROKEN, SAMPLE_CONFLICT, SAMPLE_BAD_CREDENTIALS;
+        SAMPLE_NOT_FOUND, SAMPLE_RULE_BROKEN, SAMPLE_CONFLICT, SAMPLE_BAD_CREDENTIALS,
+        SAMPLE_PROVIDER_FAILED;
 
         @Override
         public String code() {
@@ -288,6 +298,12 @@ class GlobalExceptionHandlerTests {
         @GetMapping("/lock-timeout")
         void lockTimeout() {
             throw new PessimisticLockingFailureException("secret-lock-detail");
+        }
+
+        @GetMapping("/external-service")
+        void externalService() {
+            throw new ExternalServiceException(TestErrorCode.SAMPLE_PROVIDER_FAILED, "The provider failed.")
+                    .withProperty("providerCode", "UPSTREAM_DOWN");
         }
 
         @GetMapping("/conflict")
