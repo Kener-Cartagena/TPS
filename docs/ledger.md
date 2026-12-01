@@ -14,6 +14,8 @@ rules that keep them consistent. The reasoning behind these choices is in
 │        number, status,  │        │   │ many                                 │
 │        type, currency   │        │ Posting  (DEBIT/CREDIT, amount,          │
 │   └─ status history     │        │   │       balance_after)                 │
+│   └─ holds (pending     │        │   │                                      │
+│        payments)        │        │   │                                      │
 └─────────────────────────┘        │   │ 2..n                                 │
                                    │ JournalEntry  (one financial event)      │
                                    └──────────────────────────────────────────┘
@@ -58,8 +60,10 @@ Each entry is balanced (1000.00 = 1000.00, 250.50 = 250.50). On the customer's
 statement a **credit is money in** and a **debit is money out**, as on any bank
 statement.
 
-Deposits, withdrawals, transfers and reversals are made through the transaction
-engine ([transactions.md](transactions.md)), which posts these entries. No endpoint
+Deposits, withdrawals, transfers, reversals and payments are made through the
+transaction engine ([transactions.md](transactions.md)), which posts these entries (a
+payment, once its provider pays: debit the customer account, credit the settlement
+account, like a withdrawal). No endpoint
 posts to the ledger directly, and no entry is ever changed or deleted: a mistake is
 corrected by a reversal, a new entry that moves the money back.
 
@@ -143,9 +147,10 @@ ledger account. Only an `ACTIVE` account sends or receives money: a `SUSPENDED` 
 `GET /api/v1/accounts/{id}/balance` returns:
 
 - `ledgerBalance`: the sum of all posted movements.
-- `availableBalance`: what the holder can use, the ledger balance minus funds on
-  hold. Holds arrive with pending payments (Phase 6); until then both values
-  are equal.
+- `availableBalance`: what the holder can use, the ledger balance minus the money
+  on hold for pending payments. While a payment waits for its provider, its amount
+  is still in the ledger balance but no longer available, so it cannot be spent
+  twice (see [payments.md](payments.md#holds-ledger-balance-and-available-balance)).
 
 ## Endpoints
 
@@ -213,8 +218,6 @@ curl -X POST http://localhost:8080/api/v1/accounts \
 
 ## Known limitations
 
-- **No holds.** The available balance equals the ledger balance until pending
-  payments exist (Phase 6).
 - **Holders cannot be edited** (name or document) yet.
 - **The verification scans the whole ledger.** Fine at this project's volumes; a
   production ledger would verify per period or incrementally.

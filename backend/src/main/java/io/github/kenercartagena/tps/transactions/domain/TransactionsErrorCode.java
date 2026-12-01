@@ -5,7 +5,8 @@ import io.github.kenercartagena.tps.shared.error.ErrorCode;
 /**
  * Error codes of the transactions module. Part of the API contract: never rename them.
  * A rejected transaction also stores the code of the rule that refused it, which may come
- * from another module (e.g. {@code ACCOUNT_SUSPENDED} from accounts).
+ * from another module (e.g. {@code ACCOUNT_SUSPENDED} from accounts, {@code PAYMENT_DECLINED}
+ * from payments).
  */
 public enum TransactionsErrorCode implements ErrorCode {
 
@@ -19,7 +20,7 @@ public enum TransactionsErrorCode implements ErrorCode {
     INSUFFICIENT_FUNDS,
     /** 422: the transaction to reverse was already reversed. */
     TRANSACTION_ALREADY_REVERSED,
-    /** 422: the transaction cannot be reversed: it did not complete, or it is a reversal. */
+    /** 422: the transaction cannot be reversed: it did not complete, or it is a reversal or a payment. */
     TRANSACTION_NOT_REVERSIBLE;
 
     @Override

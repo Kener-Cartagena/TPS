@@ -31,6 +31,13 @@ tps:
         username: admin
         password: admin-local-password
         full-name: Local Administrator
+  # Throwaway local keys of the simulated payment provider (public in the repository):
+  # TPS presents the first one, the simulator expects the second. Never use them elsewhere.
+  payments:
+    provider:
+      api-key: local-simulator-key
+  simulator:
+    api-key: local-simulator-key
 
 logging:
   level:

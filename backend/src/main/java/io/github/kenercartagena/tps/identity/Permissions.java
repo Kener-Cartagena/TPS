@@ -48,6 +48,9 @@ public final class Permissions {
     /** Reverse a completed deposit, withdrawal or transfer. */
     public static final String REVERSAL_EXECUTE = "REVERSAL_EXECUTE";
 
+    /** Pay an external beneficiary from a customer account, through a payment provider. */
+    public static final String PAYMENT_EXECUTE = "PAYMENT_EXECUTE";
+
     private Permissions() {
     }
 }

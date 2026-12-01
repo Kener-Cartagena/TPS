@@ -5,6 +5,7 @@ import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
 import io.github.kenercartagena.tps.shared.error.CommonErrorCode;
 import io.github.kenercartagena.tps.shared.error.ConflictException;
 import io.github.kenercartagena.tps.shared.error.ErrorCode;
+import io.github.kenercartagena.tps.shared.error.ExternalServiceException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
 import io.github.kenercartagena.tps.shared.error.TpsException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -98,6 +99,11 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ResponseEntity<Object> handleAuthenticationFailed(AuthenticationFailedException ex,
             WebRequest request) {
         return handleTpsException(ex, HttpStatus.UNAUTHORIZED, request);
+    }
+
+    @ExceptionHandler(ExternalServiceException.class)
+    ResponseEntity<Object> handleExternalService(ExternalServiceException ex, WebRequest request) {
+        return handleTpsException(ex, HttpStatus.BAD_GATEWAY, request);
     }
 
     /**

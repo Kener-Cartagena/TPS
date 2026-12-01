@@ -4,7 +4,9 @@
 # development, the database connection is supplied through Spring Boot's
 # standard environment variables (relaxed binding), never hard-coded:
 #   SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD
-# and the JWT signing key through TPS_SECURITY_JWT_SECRET (see "Security" below).
+# the JWT signing key through TPS_SECURITY_JWT_SECRET (see "Security" below), and the
+# payment provider keys through TPS_PAYMENTS_PROVIDER_API_KEY and TPS_SIMULATOR_API_KEY
+# (see "Payments" below).
 
 spring:
   application:
@@ -94,6 +96,39 @@ tps:
     # Idempotency-Key) locked by another one, before giving up with 409
     # CONCURRENT_MODIFICATION. Nothing is saved then, so the client can retry.
     lock-timeout: 5s
+  # ---- Payments (payments module, ADR 0009) -------------------------------------
+  payments:
+    provider:
+      # Where the provider's API is. Unset: the simulator of this same application
+      # (http://localhost:<port>/simulator/v1).
+      # base-url: https://provider.example/simulator/v1
+      # Required, no default: the key TPS presents to the provider, from
+      # TPS_PAYMENTS_PROVIDER_API_KEY.
+      # Without a limit, a provider that never answers would block forever. After the
+      # read timeout the outcome is UNKNOWN: the money stays on hold and TPS asks again.
+      connect-timeout: 1s
+      read-timeout: 3s
+    retry:
+      # Exponential backoff with jitter between attempts: 1s, 2s, 4s, ... up to max-delay.
+      # After max-attempts calls without a final answer, the payment stays PENDING (money
+      # on hold) and is flagged retriesExhausted: never released while its fate is unknown.
+      initial-delay: 1s
+      max-delay: 5m
+      max-attempts: 8
+    # A payment is reserved this long for whoever calls the provider for it; must be
+    # longer than connect-timeout + read-timeout.
+    attempt-lease: 30s
+    worker:
+      # Background retries of pending payments: one round every interval.
+      enabled: true
+      interval: 1s
+      batch-size: 20
+  # ---- Simulated payment provider (simulator module, ADR 0009) -------------------
+  simulator:
+    # Required, no default: the key clients must send in X-Api-Key, from
+    # TPS_SIMULATOR_API_KEY. TPS itself is its client: use the same value as above.
+    # How long the late answer of scenario ...9003 takes: longer than read-timeout.
+    late-answer: 5s
 
 # ---- Logging -----------------------------------------------------------------
 logging:

@@ -62,7 +62,9 @@ class ApiContractTests {
         @SuppressWarnings("unchecked")
         Map<String, Object> paths = (Map<String, Object>) document.get("paths");
         assertThat(paths).containsKeys("/api/v1/deposits", "/api/v1/withdrawals",
-                "/api/v1/transactions", "/api/v1/accounts");
+                "/api/v1/transactions", "/api/v1/accounts", "/api/v1/payments");
+        assertThat(paths.keySet()).as("the simulated provider is not part of the TPS API")
+                .noneMatch(path -> path.startsWith("/simulator"));
 
         Files.createDirectories(OUTPUT.getParent());
         String json = JSON.writeValueAsString(document).replace("\r\n", "\n") + "\n";

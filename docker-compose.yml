@@ -29,6 +29,9 @@ services:
 
   backend:
     profiles: ["app"]
+    # The name of the image built from backend/. CI builds it first with its layer
+    # cache and starts it with `--no-build` (the Smoke test job).
+    image: tps-backend:local
     build:
       context: ./backend
     environment:
@@ -42,6 +45,10 @@ services:
       TPS_SECURITY_JWT_SECRET: ${TPS_SECURITY_JWT_SECRET:-RAP/a0KHL10XXuMCpI2NJGvurrdPGLuXr75mUWH84iE=}
       TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME: ${TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME:-admin}
       TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD: ${TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD:-admin-local-password}
+      # Payments (ADR 0009): the key TPS presents to the simulated provider, and the key
+      # the simulator expects. The same throwaway LOCAL value as application-dev.yml.
+      TPS_PAYMENTS_PROVIDER_API_KEY: ${TPS_PAYMENTS_PROVIDER_API_KEY:-local-simulator-key}
+      TPS_SIMULATOR_API_KEY: ${TPS_SIMULATOR_API_KEY:-local-simulator-key}
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     healthcheck:

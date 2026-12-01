@@ -1,4 +1,4 @@
-package io.github.kenercartagena.tps.transactions.domain;
+package io.github.kenercartagena.tps.transactions;
 
 import java.util.Objects;
 import java.util.regex.Pattern;

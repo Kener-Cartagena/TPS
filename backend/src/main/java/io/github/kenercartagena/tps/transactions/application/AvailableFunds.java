@@ -1,5 +1,6 @@
 package io.github.kenercartagena.tps.transactions.application;
 
+import io.github.kenercartagena.tps.accounts.Accounts;
 import io.github.kenercartagena.tps.accounts.OperableAccount;
 import io.github.kenercartagena.tps.ledger.LedgerBalance;
 import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
@@ -8,18 +9,25 @@ import io.github.kenercartagena.tps.transactions.domain.TransactionsErrorCode;
 import org.springframework.stereotype.Component;
 
 /**
- * The one place that decides how much of an account's money can be used.
+ * The one place that decides how much of an account's money can be used: its ledger
+ * balance minus the money on hold for pending payments. Every debit (withdrawal, transfer,
+ * reversal, payment) goes through it, so held money cannot be spent twice.
  *
- * <p>Today it is the whole ledger balance: every operation completes at once, so nothing
- * is ever on hold. Payments (Phase 6) can wait for a provider; their amount will be held,
- * and subtracted here, so a pending payment cannot be spent twice.
+ * <p>Call it after locking the account's ledger account: every hold is placed under that
+ * lock, so the answer cannot change before the caller's transaction ends.
  */
 @Component
 class AvailableFunds {
 
+    private final Accounts accounts;
+
+    AvailableFunds(Accounts accounts) {
+        this.accounts = accounts;
+    }
+
     /** What the holder can use now. */
     Money of(OperableAccount account, LedgerBalance balance) {
-        return balance.balance();
+        return balance.balance().minus(accounts.heldAmount(account));
     }
 
     /**

@@ -5,12 +5,13 @@ transfers, reversals, and the rules that keep it consistent under concurrency. T
 reasoning behind these choices is in
 [ADR 0007](adr/0007-transaction-engine-and-idempotency.md) and
 [ADR 0008](adr/0008-transfers-and-reversals.md); accounts and the ledger are described
-in [ledger.md](ledger.md).
+in [ledger.md](ledger.md), and payments, which go through this same engine, in
+[payments.md](payments.md).
 
 ## In one picture
 
 ```
- POST /deposits, /withdrawals, /transfers,
+ POST /deposits, /withdrawals, /transfers, /payments,
       /transactions/{id}/reversals   (Idempotency-Key)
           │
           ▼
@@ -24,9 +25,11 @@ in [ledger.md](ledger.md).
    4. PROCESSING: rules of the type (a reversal locks its original FOR UPDATE)
    5. lock ledger accounts FOR UPDATE, check the common rules
    6a. a rule fails  → REJECTED (code)          ─┐
-   6b. all rules pass → post journal entry,      ├─ commit
-                        COMPLETED (a reversal:   │
-                        original → REVERSED)    ─┘
+   6b. all rules pass → post journal entry,      │
+                        COMPLETED (a reversal:   ├─ commit
+                        original → REVERSED)     │
+   6c. a payment     → hold the amount, PENDING ─┘  (it completes when the
+                                                     provider confirms)
 ```
 
 A **transaction** records one operation: what was asked (type, amount, accounts,
@@ -39,33 +42,36 @@ never deleted, and what was asked never changes.
 | `WITHDRAWAL` | leaves the source account (cash at a branch) | debit the customer account, credit `SETTLEMENT-<currency>` |
 | `TRANSFER` | moves from the source account to a different destination account | debit the source, credit the destination |
 | `REVERSAL` | goes back the way a completed deposit, withdrawal or transfer came | the original's entry with debits and credits swapped |
-
-Payments arrive in Phase 6.
+| `PAYMENT` | leaves the source account to a beneficiary outside TPS, through a provider | when the provider pays: debit the customer account, credit `SETTLEMENT-<currency>` |
 
 ## Lifecycle
 
 ```
 CREATED ──→ PROCESSING ──→ COMPLETED ──→ REVERSED
   │  │          │  └─────→ REJECTED
-  │  │          └────────→ FAILED                   (Phase 6)
-  │  └─→ PENDING ──→ PROCESSING, REJECTED, FAILED   (Phase 6)
+  │  │          └────────→ FAILED
+  │  └─→ PENDING ──→ PROCESSING, REJECTED, FAILED   (payments)
   └────→ REJECTED
 ```
 
 | Status | Meaning |
 |---|---|
 | `CREATED` | Recorded and accepted for processing |
-| `PENDING` | Waiting for something outside TPS, e.g. a payment provider (Phase 6) |
+| `PENDING` | A payment waiting for its provider; its amount is on hold |
 | `PROCESSING` | Being executed: accounts locked, rules being checked |
 | `COMPLETED` | The money moved; `journalEntryId` is the ledger entry |
-| `REJECTED` | A business rule refused it; no money moved; `rejectionCode` says which |
-| `FAILED` | A technical problem while processing; no money moved (Phase 6) |
+| `REJECTED` | A business rule refused it (or the provider declined a payment); no money moved; `rejectionCode` says which |
+| `FAILED` | The provider will not process a payment, for a technical reason; no money moved |
 | `REVERSED` | Undone by a reversal; it keeps its journal entry |
 
-Every type is processed at once: `CREATED → PROCESSING → COMPLETED` or `→ REJECTED`,
-in the same database transaction. A completed deposit, withdrawal or transfer may later
-become `REVERSED`; a reversal never does. Every step is stored in the status history
-(`GET /api/v1/transactions/{id}/status-history`), oldest first, with who caused it.
+Every type except payments is processed at once: `CREATED → PROCESSING → COMPLETED`
+or `→ REJECTED`, in the same database transaction. A completed deposit, withdrawal or
+transfer may later become `REVERSED`; a reversal or a payment never does. A payment
+goes `CREATED → PENDING` (rules checked, amount held), and later, in another database
+transaction, `PENDING → PROCESSING → COMPLETED`, `→ REJECTED` or `→ FAILED`, depending
+on the provider's answer (see [payments.md](payments.md)). Every step is stored in the
+status history (`GET /api/v1/transactions/{id}/status-history`), oldest first, with who
+caused it; a step applied by TPS itself in the background has no `changedBy`.
 
 ## Rules
 
@@ -79,7 +85,7 @@ first), after it is locked:
 | A suspended account receives and sends nothing | `ACCOUNT_SUSPENDED` |
 | A closed account receives and sends nothing | `ACCOUNT_CLOSED` |
 | The currency is the account's currency | `CURRENCY_MISMATCH` |
-| A debited account has the funds | `INSUFFICIENT_FUNDS` |
+| A debited account has the available funds: its balance minus the money on hold for pending payments | `INSUFFICIENT_FUNDS` |
 
 What each account status allows:
 
@@ -145,7 +151,7 @@ Rules of a reversal, checked before the account rules:
 |---|---|
 | The transaction exists | `404 TRANSACTION_NOT_FOUND` (nothing is recorded) |
 | It was not reversed already | `422 TRANSACTION_ALREADY_REVERSED` |
-| It is a completed deposit, withdrawal or transfer (not rejected, not a reversal) | `422 TRANSACTION_NOT_REVERSIBLE` |
+| It is a completed deposit, withdrawal or transfer (not rejected, not a reversal, not a payment) | `422 TRANSACTION_NOT_REVERSIBLE` |
 
 Then the account rules above apply to the reversal itself: the accounts must be
 `ACTIVE` (reactivate a suspended account first), and the account debited now must have
@@ -279,6 +285,11 @@ Every operation locks, **always in this order**:
 4. their ledger accounts (and the settlement account), `SELECT ... FOR UPDATE`, in
    ascending id order.
 
+A payment's second step (applying the provider's answer) follows the same order: its
+account (`FOR SHARE`), its transaction (`FOR UPDATE`), the ledger accounts, and only then
+its payment record. Holds are placed while the ledger account is locked, and every
+debit reads them after taking that lock, so held money cannot be spent twice.
+
 | Situation | What happens |
 |---|---|
 | Many withdrawals on one account | Serialized on its ledger account: each sees the balance left by the previous one. The account is never overdrawn; the refused ones are `REJECTED INSUFFICIENT_FUNDS` |
@@ -288,16 +299,18 @@ Every operation locks, **always in this order**:
 | Many transfers out of one account | Serialized on its ledger account, like withdrawals: never overdrawn |
 | Several reversals of one transaction | Serialized on the original: exactly one completes, the others are `REJECTED TRANSACTION_ALREADY_REVERSED` |
 | A reversal of a deposit while its money is withdrawn | Serialized on the ledger account: the reversal completes only if the whole amount is still there |
+| A pending payment and withdrawals of the same money | Serialized on the ledger account: the hold counts against the available balance, so only one of them gets the money |
 | A lock held too long by someone else | After `tps.transactions.lock-timeout` (5 s) the operation gives up: `409 CONCURRENT_MODIFICATION`, nothing recorded, safe to retry |
 
-`TransactionConcurrencyTests` runs each of these with 8 threads against a real
-PostgreSQL database.
+`TransactionConcurrencyTests` and `PaymentConcurrencyTests` run each of these with
+several threads against a real PostgreSQL database.
 
-## Database guarantees (migrations `V6` and `V7`)
+## Database guarantees (migrations `V6`, `V7` and `V8`)
 
 | Rule | How |
 |---|---|
-| A deposit has only a destination, a withdrawal only a source, a transfer two different accounts, a reversal at least one | `CHECK` |
+| A deposit has only a destination, a withdrawal or a payment only a source, a transfer two different accounts, a reversal at least one | `CHECK` |
+| Only a payment is ever `PENDING` or `FAILED`, and a payment is never `REVERSED` | `CHECK` |
 | Every reversal, and only a reversal, points to its original (never itself) and gives its reason | `CHECK` |
 | A reversal is never reversed | `CHECK` |
 | At most one completed reversal per transaction | partial `UNIQUE` index |
@@ -321,14 +334,15 @@ PostgreSQL database.
 | `GET /api/v1/transactions/{transactionId}/status-history` | `TRANSACTION_READ` | Its statuses, oldest first |
 | `GET /api/v1/transactions/{transactionId}/reversals` | `TRANSACTION_READ` | Its reversals, completed and rejected, oldest first |
 
-Operators deposit, withdraw, transfer, reverse and read; auditors read; administrators have no access
-(see [security.md](security.md)).
+Payments have their own endpoints (`/api/v1/payments`, see [payments.md](payments.md));
+they also appear here, with `"type": "PAYMENT"`. Operators deposit, withdraw, transfer,
+reverse, pay and read; auditors read; administrators have no access (see
+[security.md](security.md)).
 
 ## Known limitations
 
-- **No holds.** Operations complete at once, so the available balance equals the
-  ledger balance. Pending payments (Phase 6) will hold their amount.
-- **No payments yet** (Phase 6), no currency exchange, no partial reversals.
+- **No currency exchange, no partial reversals.** A payment cannot be reversed: once
+  the provider paid, undoing it is a refund at the provider (planned after v1).
 - **Any operator can reverse any transaction**, including their own. A four-eyes rule
   (a second person approves each reversal) is planned after v1; every reversal records
   who asked for it and why.

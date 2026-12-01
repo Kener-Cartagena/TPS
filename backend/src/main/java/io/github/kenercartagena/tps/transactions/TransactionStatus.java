@@ -1,4 +1,4 @@
-package io.github.kenercartagena.tps.transactions.domain;
+package io.github.kenercartagena.tps.transactions;
 
 /**
  * Status of a transaction and the transitions between statuses:
@@ -11,27 +11,31 @@ package io.github.kenercartagena.tps.transactions.domain;
  *     └────→ REJECTED
  * </pre>
  *
- * <p>Which of them a transaction actually goes through depends on its type
- * ({@link TransactionType#uses}): deposits, withdrawals, transfers and reversals are
- * processed at once and never wait, so they never are {@code PENDING}; a reversal cannot
- * be reversed, so it never is {@code REVERSED}.
+ * <p>Which of them a transaction actually goes through depends on its type: deposits,
+ * withdrawals, transfers and reversals are processed at once, so they are never
+ * {@code PENDING} or {@code FAILED}; a payment waits for its provider
+ * ({@code CREATED → PENDING → PROCESSING → COMPLETED}) and cannot be reversed; a
+ * reversal cannot be reversed either.
  *
  * <p>{@code REJECTED} and {@code FAILED} both mean "no money moved", for different
  * reasons: a rejection is a business rule that refused the operation (insufficient funds,
- * a suspended account), always with the same answer for the same request; a failure is a
- * technical problem while processing (e.g. a payment provider that does not answer).
+ * a suspended account, a payment the provider declined); a failure is a technical
+ * problem: the provider answered that it will not process the payment.
+ *
+ * <p>Part of the module's API: other modules read the status of the transactions they
+ * started (e.g. payments).
  */
 public enum TransactionStatus {
 
     /** Recorded and accepted for processing. */
     CREATED,
-    /** Waiting for something outside TPS, e.g. a payment provider (Phase 6). */
+    /** Waiting for something outside TPS: a payment provider. Its amount is on hold. */
     PENDING,
     /** Being executed: accounts locked, rules being checked. */
     PROCESSING,
     /** Executed: the money moved and its journal entry is posted. */
     COMPLETED,
-    /** Could not be processed for a technical reason; no money moved (Phase 6). */
+    /** Could not be processed for a technical reason; no money moved. */
     FAILED,
     /** Refused by a business rule; no money moved. */
     REJECTED,

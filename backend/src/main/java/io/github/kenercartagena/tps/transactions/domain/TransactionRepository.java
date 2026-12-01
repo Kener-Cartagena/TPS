@@ -1,9 +1,12 @@
 package io.github.kenercartagena.tps.transactions.domain;
 
 import jakarta.persistence.LockModeType;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
@@ -28,4 +31,30 @@ public interface TransactionRepository
 
     /** Every reversal of a transaction (completed or rejected), oldest first. */
     List<Transaction> findByReversedTransactionIdOrderByCreatedAtAscIdAsc(UUID reversedTransactionId);
+
+    /**
+     * The customer accounts of a transaction, without loading it: they never change, and
+     * they must be locked before the transaction itself ({@link #lockById}), which then
+     * reads its latest state.
+     */
+    Optional<AccountIds> findAccountIdsById(UUID id);
+
+    /** The customer accounts of a transaction. */
+    interface AccountIds {
+
+        @Nullable UUID getSourceAccountId();
+
+        @Nullable UUID getDestinationAccountId();
+
+        default Set<UUID> asSet() {
+            Set<UUID> ids = new LinkedHashSet<>();
+            if (getSourceAccountId() != null) {
+                ids.add(getSourceAccountId());
+            }
+            if (getDestinationAccountId() != null) {
+                ids.add(getDestinationAccountId());
+            }
+            return ids;
+        }
+    }
 }

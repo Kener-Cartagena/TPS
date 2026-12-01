@@ -188,6 +188,33 @@
         },
         "type" : "object"
       },
+      "Beneficiary" : {
+        "properties" : {
+          "accountNumber" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "BeneficiaryRequest" : {
+        "properties" : {
+          "accountNumber" : {
+            "example" : "HN00BANK0000001234",
+            "pattern" : "^[A-Z0-9]{4,34}$",
+            "type" : "string"
+          },
+          "name" : {
+            "maxLength" : 100,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "accountNumber", "name" ],
+        "type" : "object"
+      },
       "CashOperationRequest" : {
         "properties" : {
           "accountId" : {
@@ -630,6 +657,21 @@
         "required" : [ "content", "page" ],
         "type" : "object"
       },
+      "PagedModelPaymentView" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PaymentView"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ],
+        "type" : "object"
+      },
       "PagedModelTransactionView" : {
         "properties" : {
           "content" : {
@@ -658,6 +700,141 @@
           }
         },
         "required" : [ "content", "page" ],
+        "type" : "object"
+      },
+      "PaymentAttemptView" : {
+        "properties" : {
+          "attemptNumber" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "code" : {
+            "type" : "string"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "durationMs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "httpStatus" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "outcome" : {
+            "enum" : [ "APPROVED", "DECLINED", "PENDING", "FAILED", "UNKNOWN" ],
+            "type" : "string"
+          },
+          "startedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PaymentRequest" : {
+        "properties" : {
+          "amount" : {
+            "example" : "1250.50",
+            "pattern" : "^[0-9]{1,17}(\\.[0-9]{1,2})?$",
+            "type" : "string"
+          },
+          "beneficiary" : {
+            "$ref" : "#/components/schemas/BeneficiaryRequest"
+          },
+          "currency" : {
+            "enum" : [ "HNL", "USD" ],
+            "type" : "string"
+          },
+          "description" : {
+            "maxLength" : 200,
+            "minLength" : 0,
+            "pattern" : "(?s).*\\S.*",
+            "type" : "string"
+          },
+          "sourceAccountId" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        },
+        "required" : [ "amount", "beneficiary", "currency", "sourceAccountId" ],
+        "type" : "object"
+      },
+      "PaymentView" : {
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "attempts" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "beneficiary" : {
+            "$ref" : "#/components/schemas/Beneficiary"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "createdBy" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "currency" : {
+            "enum" : [ "HNL", "USD" ],
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "journalEntryId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "nextAttemptAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "processedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "providerCode" : {
+            "type" : "string"
+          },
+          "providerReference" : {
+            "type" : "string"
+          },
+          "rejectionCode" : {
+            "type" : "string"
+          },
+          "rejectionDetail" : {
+            "type" : "string"
+          },
+          "retriesExhausted" : {
+            "type" : "boolean"
+          },
+          "sourceAccountId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "status" : {
+            "enum" : [ "CREATED", "PENDING", "PROCESSING", "COMPLETED", "FAILED", "REJECTED", "REVERSED" ],
+            "type" : "string"
+          },
+          "updatedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "RegisterAccountHolderRequest" : {
@@ -794,7 +971,7 @@
             "type" : "string"
           },
           "type" : {
-            "enum" : [ "DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL" ],
+            "enum" : [ "DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL", "PAYMENT" ],
             "type" : "string"
           },
           "updatedAt" : {
@@ -894,7 +1071,7 @@
     "/api/v1/account-holders" : {
       "get" : {
         "description" : "Sorted by name. documentNumber finds a holder by its document, with or without dashes. Requires ACCOUNT_READ.",
-        "operationId" : "list_2",
+        "operationId" : "list_3",
         "parameters" : [ {
           "in" : "query",
           "name" : "documentNumber",
@@ -973,7 +1150,7 @@
     "/api/v1/account-holders/{holderId}" : {
       "get" : {
         "description" : "Requires ACCOUNT_READ.",
-        "operationId" : "get_3",
+        "operationId" : "get_4",
         "parameters" : [ {
           "in" : "path",
           "name" : "holderId",
@@ -1002,7 +1179,7 @@
     "/api/v1/accounts" : {
       "get" : {
         "description" : "Sorted by account number. Optional filters: holderId, status, accountNumber. Requires ACCOUNT_READ.",
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "parameters" : [ {
           "in" : "query",
           "name" : "holderId",
@@ -1096,7 +1273,7 @@
     "/api/v1/accounts/{accountId}" : {
       "get" : {
         "description" : "Requires ACCOUNT_READ.",
-        "operationId" : "get_2",
+        "operationId" : "get_3",
         "parameters" : [ {
           "in" : "path",
           "name" : "accountId",
@@ -1531,10 +1708,167 @@
         "tags" : [ "Ledger" ]
       }
     },
+    "/api/v1/payments" : {
+      "get" : {
+        "description" : "Newest first, whatever their outcome. Optional filters: accountId (the source account), status (e.g. PENDING). Requires TRANSACTION_READ.",
+        "operationId" : "list_1",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "accountId",
+          "required" : false,
+          "schema" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "CREATED", "PENDING", "PROCESSING", "COMPLETED", "FAILED", "REJECTED", "REVERSED" ],
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelPaymentView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List payments",
+        "tags" : [ "Payments" ]
+      },
+      "post" : {
+        "description" : "The source account must be ACTIVE, in the given currency, and have the available funds; the amount is held while the provider processes it. Responses: 201 with the payment when the provider paid; 202 when it is pending (the amount stays on hold and TPS asks the provider again; follow the Location); 422 Problem Details with the code and the transactionId when it is rejected, by a rule (INSUFFICIENT_FUNDS, ACCOUNT_SUSPENDED, ACCOUNT_CLOSED, CURRENCY_MISMATCH) or by the provider (PAYMENT_DECLINED, with its providerCode); 502 PAYMENT_PROVIDER_FAILED when the provider will not process it. A retry with the same Idempotency-Key gets the payment in its current state plus `Idempotent-Replayed: true`, and never pays twice; the same key with a different body is 422 IDEMPOTENCY_KEY_REUSED. Requires PAYMENT_EXECUTE.",
+        "operationId" : "pay",
+        "parameters" : [ {
+          "description" : "Unique per operation: generate one (a UUID is recommended) and send it again, unchanged, when retrying. A retry returns the payment instead of paying twice.",
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : true,
+          "schema" : {
+            "pattern" : "^[A-Za-z0-9._:-]{1,64}$",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PaymentRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Pay a beneficiary outside TPS",
+        "tags" : [ "Payments" ]
+      }
+    },
+    "/api/v1/payments/{paymentId}" : {
+      "get" : {
+        "description" : "With what the provider answered: its reference, the number of attempts, and when it is asked again while pending. Requires TRANSACTION_READ.",
+        "operationId" : "get_2",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get a payment",
+        "tags" : [ "Payments" ]
+      }
+    },
+    "/api/v1/payments/{paymentId}/attempts" : {
+      "get" : {
+        "description" : "In order: when, how long, and what the provider answered (APPROVED, DECLINED, PENDING, FAILED, or UNKNOWN when there was no usable answer). Requires TRANSACTION_READ.",
+        "operationId" : "attempts",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "paymentId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/PaymentAttemptView"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List the calls made to the provider for a payment",
+        "tags" : [ "Payments" ]
+      }
+    },
     "/api/v1/transactions" : {
       "get" : {
         "description" : "Newest first, whatever their outcome. Optional filters: accountId (money in or out of that account), type, status. Requires TRANSACTION_READ.",
-        "operationId" : "list_3",
+        "operationId" : "list_4",
         "parameters" : [ {
           "in" : "query",
           "name" : "accountId",
@@ -1548,7 +1882,7 @@
           "name" : "type",
           "required" : false,
           "schema" : {
-            "enum" : [ "DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL" ],
+            "enum" : [ "DEPOSIT", "WITHDRAWAL", "TRANSFER", "REVERSAL", "PAYMENT" ],
             "type" : [ "string", "null" ]
           }
         }, {

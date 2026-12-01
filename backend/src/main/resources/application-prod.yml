@@ -5,7 +5,9 @@
 # the environment, so a misconfigured deployment fails fast at startup instead
 # of connecting somewhere unexpected.
 #
-# The same applies to security: TPS_SECURITY_JWT_SECRET is required (no default).
+# The same applies to security: TPS_SECURITY_JWT_SECRET is required (no default),
+# and so are the payment provider keys, TPS_PAYMENTS_PROVIDER_API_KEY (the key TPS sends)
+# and TPS_SIMULATOR_API_KEY (the key the simulated provider expects; the same value).
 # For the very first start against an empty database, also set
 # TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME and TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD
 # to create the first administrator; they are ignored once users exist.
