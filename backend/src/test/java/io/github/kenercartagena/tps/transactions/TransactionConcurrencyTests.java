@@ -11,12 +11,14 @@ import io.github.kenercartagena.tps.accounts.application.AccountHolderService;
 import io.github.kenercartagena.tps.accounts.application.AccountService;
 import io.github.kenercartagena.tps.accounts.application.AccountView;
 import io.github.kenercartagena.tps.ledger.application.LedgerVerifier;
+import io.github.kenercartagena.tps.shared.money.Money;
 import io.github.kenercartagena.tps.transactions.application.TransactionEngine;
 import io.github.kenercartagena.tps.transactions.application.TransactionOutcome;
 import io.github.kenercartagena.tps.transactions.application.TransactionRequest;
 import io.github.kenercartagena.tps.transactions.application.TransactionView;
 import io.github.kenercartagena.tps.transactions.domain.IdempotencyKey;
 import io.github.kenercartagena.tps.transactions.domain.TransactionStatus;
+import io.github.kenercartagena.tps.transactions.domain.TransactionType;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +47,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <ul>
  *   <li>the same idempotency key moves money exactly once, however many copies race;</li>
  *   <li>racing withdrawals never overdraw an account, and every refusal is recorded;</li>
- *   <li>deposits and withdrawals on the same accounts never deadlock;</li>
+ *   <li>deposits, withdrawals and transfers (in both directions) on the same accounts
+ *       never deadlock;</li>
+ *   <li>racing reversals of one transaction reverse it exactly once;</li>
  *   <li>a suspension and the withdrawals in flight are applied one after the other;</li>
  *   <li>an operation that waits too long for a lock gives up and leaves no trace;</li>
  *   <li>the whole ledger still verifies as consistent.</li>
@@ -142,6 +146,95 @@ class TransactionConcurrencyTests {
                 assertThat(outcome.transaction().status()).isEqualTo(TransactionStatus.COMPLETED));
         assertThat(fixtures.balanceOf(first)).isEqualTo(hnl("100.00"));
         assertThat(fixtures.balanceOf(second)).isEqualTo(hnl("100.00"));
+    }
+
+    @Test
+    void racingTransfersNeverOverdrawTheSource() throws Exception {
+        AccountView source = fixtures.accountWith("10.00");
+        AccountView destination = fixtures.accountWith("0");
+
+        List<TransactionOutcome> outcomes = race(30, i -> () -> fixtures.submit(
+                TransactionRequest.transfer(source.id(), destination.id(), hnl("1.00"), null), newKey()));
+
+        assertThat(outcomes).filteredOn(outcome -> outcome.transaction().status() == TransactionStatus.COMPLETED)
+                .hasSize(10);
+        assertThat(outcomes).filteredOn(outcome -> outcome.transaction().status() == TransactionStatus.REJECTED)
+                .hasSize(20)
+                .allSatisfy(outcome -> assertThat(outcome.transaction().rejectionCode())
+                        .isEqualTo("INSUFFICIENT_FUNDS"));
+        assertThat(fixtures.balanceOf(source)).isEqualTo(hnl("0.00"));
+        assertThat(fixtures.balanceOf(destination)).isEqualTo(hnl("10.00"));
+    }
+
+    /**
+     * A→B and B→A at the same time: each locks both accounts, always in ascending id order
+     * whatever the direction, so neither waits for the other in a cycle.
+     */
+    @Test
+    void transfersInOppositeDirectionsDoNotDeadlock() throws Exception {
+        AccountView first = fixtures.accountWith("100.00");
+        AccountView second = fixtures.accountWith("100.00");
+
+        List<TransactionOutcome> outcomes = race(80, i -> () -> fixtures.submit(i % 2 == 0
+                ? TransactionRequest.transfer(first.id(), second.id(), hnl("1.00"), null)
+                : TransactionRequest.transfer(second.id(), first.id(), hnl("1.00"), null), newKey()));
+
+        assertThat(outcomes).allSatisfy(outcome ->
+                assertThat(outcome.transaction().status()).isEqualTo(TransactionStatus.COMPLETED));
+        assertThat(fixtures.balanceOf(first)).isEqualTo(hnl("100.00"));
+        assertThat(fixtures.balanceOf(second)).isEqualTo(hnl("100.00"));
+    }
+
+    /**
+     * Many operators reverse the same deposit at once, each with its own key: the original
+     * is locked, so exactly one reversal completes and every other one finds it already
+     * reversed. The money comes back once.
+     */
+    @Test
+    void racingReversalsOfOneTransactionReverseItExactlyOnce() throws Exception {
+        AccountView account = fixtures.accountWith("0");
+        TransactionView deposit = fixtures.submit(
+                TransactionRequest.deposit(account.id(), hnl("100.00"), null), newKey()).transaction();
+
+        List<TransactionOutcome> outcomes = race(THREADS, i -> () -> fixtures.reverse(deposit.id(), newKey()));
+
+        assertThat(outcomes).filteredOn(outcome -> outcome.transaction().status() == TransactionStatus.COMPLETED)
+                .hasSize(1);
+        assertThat(outcomes).filteredOn(outcome -> outcome.transaction().status() == TransactionStatus.REJECTED)
+                .hasSize(THREADS - 1)
+                .allSatisfy(outcome -> assertThat(outcome.transaction().rejectionCode())
+                        .isEqualTo("TRANSACTION_ALREADY_REVERSED"));
+        assertThat(fixtures.balanceOf(account)).isEqualTo(hnl("0.00"));
+        assertThat(jdbc.queryForObject("select status from transactions where id = ?", String.class,
+                deposit.id())).isEqualTo("REVERSED");
+    }
+
+    /**
+     * The reversal of a deposit races with withdrawals spending the same money. Whatever
+     * the order, the account is never overdrawn: the reversal completes only if the whole
+     * amount is still there.
+     */
+    @Test
+    void aReversalAndWithdrawalsOfTheSameMoneyNeverOverdraw() throws Exception {
+        AccountView account = fixtures.accountWith("0");
+        TransactionView deposit = fixtures.submit(
+                TransactionRequest.deposit(account.id(), hnl("100.00"), null), newKey()).transaction();
+
+        List<TransactionOutcome> outcomes = race(21, i -> () -> i == 10
+                ? fixtures.reverse(deposit.id(), newKey())
+                : fixtures.submit(TransactionRequest.withdrawal(account.id(), hnl("10.00"), null), newKey()));
+
+        long withdrawn = outcomes.stream()
+                .map(TransactionOutcome::transaction)
+                .filter(t -> t.type() == TransactionType.WITHDRAWAL && t.status() == TransactionStatus.COMPLETED)
+                .count();
+        boolean reversed = outcomes.stream()
+                .map(TransactionOutcome::transaction)
+                .anyMatch(t -> t.type() == TransactionType.REVERSAL && t.status() == TransactionStatus.COMPLETED);
+        Money expected = hnl("100.00").minus(hnl((withdrawn * 10) + ".00"))
+                .minus(reversed ? hnl("100.00") : hnl("0.00"));
+        assertThat(expected.isNegative()).isFalse();
+        assertThat(fixtures.balanceOf(account)).isEqualTo(expected);
     }
 
     /**

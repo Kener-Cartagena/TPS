@@ -1,0 +1,72 @@
+# =============================================================================
+# Branch policy — only `develop` may be merged into `main`.
+#
+# The branching model (ADR 0003, CONTRIBUTING.md): feature/*, fix/*, release/*,
+# ... are merged into `develop`; `main` only receives the release pull request
+# `develop -> main` at the end of a phase. GitHub proposes the repository's
+# default branch (`main`) as the base of every new pull request, so a feature can
+# land on `main` by mistake (it happened with PR #13). This check makes that
+# mistake impossible to merge once "Branch policy" is a required status check of
+# the `main` ruleset.
+#
+# New concepts compared to the other workflows:
+#   - `pull_request.types`: which ACTIONS on a pull request start the workflow.
+#     `edited` is included because changing the base branch is an edit: after
+#     fixing the base, the check runs again and turns green by itself.
+#   - The `github` context: `github.base_ref` is the branch the PR merges INTO,
+#     `github.head_ref` the branch it comes FROM. Both exist only for pull
+#     requests.
+#   - `$GITHUB_STEP_SUMMARY`: Markdown written there appears on the run page.
+# =============================================================================
+
+name: Branch policy
+
+on:
+  pull_request:
+    # Runs for pull requests into develop too (where it always passes), so a PR
+    # whose base is changed from main to develop gets a fresh, green result
+    # instead of keeping the red one.
+    branches: [main, develop]
+    # The default types are opened, synchronize (new commits) and reopened.
+    # The job is NOT skipped for edits of the title or description: a skipped run
+    # counts as passed for a required check, so it would hide an earlier failure.
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+# Several edits in a row: only the newest run matters.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  branch-policy:
+    # The name to select as a required status check in the `main` ruleset.
+    name: Branch policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+
+    steps:
+      # No checkout: the rule only needs the names of the two branches.
+      # They are passed as environment variables, never pasted into the script
+      # with ${{ }}: a branch name is user input (script injection).
+      - name: Only develop may be merged into main
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [[ "${BASE_REF}" != "main" || "${HEAD_REF}" == "develop" ]]; then
+            echo "### ✅ Branch policy: \`${HEAD_REF}\` → \`${BASE_REF}\` is allowed" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          echo "::error title=Branch policy::Only develop can be merged into main, not ${HEAD_REF}. Change the base branch of this pull request to develop."
+          {
+            echo "### ❌ Branch policy: \`${HEAD_REF}\` → \`main\` is not allowed"
+            echo
+            echo "\`main\` only receives the release pull request \`develop → main\`."
+            echo "Fix it without closing the pull request: click **Edit** next to its"
+            echo "title, choose \`develop\` as the base branch, and confirm."
+            echo "This check then runs again and passes."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit 1

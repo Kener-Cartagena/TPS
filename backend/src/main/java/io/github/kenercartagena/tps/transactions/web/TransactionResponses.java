@@ -17,7 +17,9 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
  * operation type and for retries:
  *
  * <ul>
- *   <li>{@code COMPLETED}: {@code 201 Created}, the transaction, and its {@code Location};</li>
+ *   <li>{@code COMPLETED}: {@code 201 Created}, the transaction, and its {@code Location}
+ *       (also on a retry of a transaction reversed since: it completed, and the body shows
+ *       its current status, {@code REVERSED});</li>
  *   <li>{@code REJECTED}: {@code 422} Problem Details with the code of the rule and the
  *       {@code transactionId}, so the rejection can be looked up later;</li>
  *   <li>a retry gets exactly the same response, plus {@value #REPLAYED_HEADER}{@code : true}.</li>

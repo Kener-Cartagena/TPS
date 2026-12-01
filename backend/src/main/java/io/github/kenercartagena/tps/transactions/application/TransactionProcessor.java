@@ -20,6 +20,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -34,12 +35,19 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>Lock the customer accounts ({@code FOR SHARE}): their status cannot change now.</li>
  *   <li>Insert the transaction ({@code CREATED}). Its idempotency key is unique: a
  *       concurrent request with the same key waits here until this one ends.</li>
- *   <li>{@code PROCESSING}: lock the ledger accounts ({@code FOR UPDATE}) and check the
- *       rules with the balances that cannot change any more.</li>
+ *   <li>{@code PROCESSING}: check the rules of the type, which may lock rows of their own
+ *       (a reversal locks its original, {@code FOR UPDATE}).</li>
+ *   <li>Lock the ledger accounts ({@code FOR UPDATE}) and check the common rules with the
+ *       balances that cannot change any more.</li>
  *   <li>A rule fails: {@code REJECTED} with its code, and the transaction commits
  *       normally, so the rejection is recorded and a retry gets the same answer.</li>
- *   <li>Every rule passes: post the journal entry, then {@code COMPLETED}.</li>
+ *   <li>Every rule passes: post the journal entry, then {@code COMPLETED}, then what else
+ *       the type changes (a reversal marks its original {@code REVERSED}).</li>
  * </ol>
+ *
+ * <p>Every operation takes its locks in this order: customer accounts, its own
+ * transaction row, the rows of its type's rules, ledger accounts. The same order
+ * everywhere means no two operations can deadlock.
  *
  * <p>Why rules are checked <em>before</em> posting, instead of letting the ledger reject
  * the entry: an exception that leaves a {@code @Transactional} method of another bean (like
@@ -83,19 +91,19 @@ class TransactionProcessor {
         Map<UUID, OperableAccount> locked = accounts.lockForOperation(request.accountIds());
 
         Transaction transaction = Transaction.create(request.type(), request.amount(),
-                request.sourceAccountId(), request.destinationAccountId(), request.description(), key,
-                request.fingerprint(), actorId, clock.instant());
+                request.sourceAccountId(), request.destinationAccountId(),
+                request.reversedTransactionId(), request.description(), key, request.fingerprint(),
+                actorId, clock.instant());
         // Flush now: a duplicate key fails (or waits for the other request) here, before
         // any balance is locked.
         transactions.saveAndFlush(transaction);
         history.save(TransactionStatusChange.creation(transaction));
         history.save(transaction.start(actorId, clock.instant()));
 
-        MoneyMovement movement = handlers.get(transaction.getType()).movementOf(transaction, locked);
-        Map<UUID, LedgerBalance> balances = ledger.lockForPosting(movement.ledgerAccountIds());
-        try {
-            checkRules(transaction, movement, balances);
-        } catch (BusinessRuleViolationException rule) {
+        OperationHandler handler = handlers.get(transaction.getType());
+        MoneyMovement movement = handler.movementOf(transaction, locked);
+        BusinessRuleViolationException rule = brokenRule(handler, transaction, movement);
+        if (rule != null) {
             history.save(transaction.reject(rule.getErrorCode().code(), rule.getMessage(), actorId,
                     clock.instant()));
             log.info("Transaction {} ({}) rejected: {}", transaction.getId(), transaction.getType(),
@@ -106,9 +114,34 @@ class TransactionProcessor {
         PostedJournalEntry entry = ledger.post(movement.toJournalEntry(transaction.getAmount(),
                 transaction.getId().toString(), actorId));
         history.save(transaction.complete(entry.journalEntryId(), actorId, clock.instant()));
+        handler.onCompleted(transaction, actorId);
         log.info("Transaction {} ({} {}) completed with journal entry {}", transaction.getId(),
                 transaction.getType(), transaction.getAmount(), entry.journalEntryId());
         return transaction;
+    }
+
+    /**
+     * Checks the rules of the type, locks the ledger accounts, then checks the common rules.
+     * Only the plain-Java checks are inside a {@code try}: the ledger lock is a
+     * {@code @Transactional} call of another bean, and must never be the source of a
+     * rejection (see the class comment).
+     *
+     * @return the first rule that refuses the transaction, or {@code null} if all pass
+     */
+    private @Nullable BusinessRuleViolationException brokenRule(OperationHandler handler,
+            Transaction transaction, MoneyMovement movement) {
+        try {
+            handler.checkTypeRules(transaction);
+        } catch (BusinessRuleViolationException rule) {
+            return rule;
+        }
+        Map<UUID, LedgerBalance> balances = ledger.lockForPosting(movement.ledgerAccountIds());
+        try {
+            checkRules(transaction, movement, balances);
+        } catch (BusinessRuleViolationException rule) {
+            return rule;
+        }
+        return null;
     }
 
     /**

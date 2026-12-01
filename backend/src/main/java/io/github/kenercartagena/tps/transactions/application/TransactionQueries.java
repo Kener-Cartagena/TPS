@@ -50,11 +50,24 @@ public class TransactionQueries {
                 .toList();
     }
 
+    /**
+     * Every reversal of the transaction, oldest first: the completed one, if any, and the
+     * rejected attempts. Not paginated: a transaction has only a handful.
+     */
+    public List<TransactionView> reversalsOf(UUID transactionId) {
+        if (!transactions.existsById(transactionId)) {
+            throw notFound(transactionId);
+        }
+        return transactions.findByReversedTransactionIdOrderByCreatedAtAscIdAsc(transactionId).stream()
+                .map(TransactionView::of)
+                .toList();
+    }
+
     private Transaction find(UUID transactionId) {
         return transactions.findById(transactionId).orElseThrow(() -> notFound(transactionId));
     }
 
-    private static ResourceNotFoundException notFound(UUID transactionId) {
+    static ResourceNotFoundException notFound(UUID transactionId) {
         return new ResourceNotFoundException(TransactionsErrorCode.TRANSACTION_NOT_FOUND,
                 "Transaction '%s' was not found.".formatted(transactionId));
     }

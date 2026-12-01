@@ -20,7 +20,8 @@ public enum Role {
 
     /** Executes day-to-day financial operations. */
     OPERATOR(Set.of(Permissions.ACCOUNT_READ, Permissions.ACCOUNT_MANAGE,
-            Permissions.TRANSACTION_READ, Permissions.DEPOSIT_EXECUTE, Permissions.WITHDRAWAL_EXECUTE)),
+            Permissions.TRANSACTION_READ, Permissions.DEPOSIT_EXECUTE, Permissions.WITHDRAWAL_EXECUTE,
+            Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE)),
 
     /** Read-only access for audit and compliance, including who has access. */
     AUDITOR(Set.of(Permissions.USER_READ, Permissions.ACCOUNT_READ, Permissions.LEDGER_READ,

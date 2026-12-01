@@ -23,11 +23,14 @@ reasoning behind it is recorded in
    UPDATE=true bash .github/scripts/check-api-contract.sh   # from the repository root
    ```
    Without the flag, the script only compares, like the *API contract* CI job.
-4. Push the branch and open a pull request into `develop`. Fill in the PR
-   template.
+4. Push the branch and open a pull request into `develop`. GitHub proposes
+   `main` as the base: change it to `develop` before creating the pull request
+   (or later with **Edit** next to its title). Fill in the PR template.
 5. Merge once the checks are green. Required: *Build and test*, *Build
-   Docker image*, *Migration guard* and *API contract* (**Backend CI**). Also
-   review the **Security** workflow (*CodeQL* and *Dependency review*).
+   Docker image*, *Migration guard* and *API contract* (**Backend CI**), and on
+   `main` also *Branch policy* (**Branch policy**: only `develop` can be merged
+   into `main`). Also review the **Security** workflow (*CodeQL* and
+   *Dependency review*).
 6. When a phase is complete, release it:
    1. On a `release/vX.Y.Z` branch from `develop`, set the version in
       `backend/pom.xml` to `X.Y.Z` (without `-SNAPSHOT`) and merge it into
@@ -35,7 +38,7 @@ reasoning behind it is recorded in
    2. Open a pull request from `develop` into `main` and merge it.
    3. Tag the merge commit on `main` (`vX.Y.Z`).
    4. The next phase starts by bumping `develop` to the next
-      `-SNAPSHOT` version (e.g. `0.5.0-SNAPSHOT`).
+      `-SNAPSHOT` version (e.g. `0.6.0-SNAPSHOT`), in its first commit.
 
 ## Branch names
 

@@ -38,7 +38,7 @@ class TransactionController {
 
     @GetMapping
     @Operation(summary = "List transactions", description = """
-            Newest first, completed and rejected alike. Optional filters: accountId (money \
+            Newest first, whatever their outcome. Optional filters: accountId (money \
             in or out of that account), type, status. Requires TRANSACTION_READ.""")
     public PagedModel<TransactionView> list(
             @RequestParam(required = false) @Nullable UUID accountId,
@@ -61,5 +61,13 @@ class TransactionController {
             Requires TRANSACTION_READ.""")
     public List<TransactionStatusChangeView> statusHistory(@PathVariable UUID transactionId) {
         return queries.statusHistory(transactionId);
+    }
+
+    @GetMapping("/{transactionId}/reversals")
+    @Operation(summary = "List the reversals of a transaction", description = """
+            Oldest first: the completed reversal, if any, and the rejected attempts. Requires \
+            TRANSACTION_READ.""")
+    public List<TransactionView> reversals(@PathVariable UUID transactionId) {
+        return queries.reversalsOf(transactionId);
     }
 }

@@ -7,13 +7,15 @@ A backend platform for processing financial transactions — accounts, a
 double-entry ledger, internal transfers, payments through simulated providers,
 reversals, and reconciliation — built with **Java 25** and **Spring Boot 4**.
 
-> **Status: Phase 4 — transaction processing engine.** Deposits and withdrawals
-> move money through a transaction engine with a controlled lifecycle, idempotent
-> retries (`Idempotency-Key`: a retry never moves money twice), account status and
-> funds rules, and a fixed lock order that stays correct under concurrency. Every
-> movement is a balanced, immutable entry in a double-entry ledger, enforced by the
-> application and by PostgreSQL itself. Transfers and reversals come in Phase 5.
-> See the [roadmap](#roadmap).
+> **Status: Phase 5 — internal transfers and reversals.** Deposits, withdrawals and
+> transfers between accounts move money through a transaction engine with a
+> controlled lifecycle, idempotent retries (`Idempotency-Key`: a retry never moves
+> money twice), account status and funds rules, and a fixed lock order that stays
+> correct under concurrency. A completed operation is corrected by a reversal — a
+> new transaction that moves the money back, at most once — never by changing or
+> deleting history. Every movement is a balanced, immutable entry in a double-entry
+> ledger, enforced by the application and by PostgreSQL itself. Payments through
+> simulated providers come in Phase 6. See the [roadmap](#roadmap).
 >
 > TPS is a portfolio project. It uses simulated financial providers and is not
 > certified or intended to process real customer funds.
@@ -45,10 +47,11 @@ fails the build if a module uses another module's internals.
 | `identity` | Users, login (JWT), roles and permissions, account lockout — see [docs/security.md](docs/security.md) |
 | `ledger` | General ledger: double-entry journal entries, balances, running balances, verification — see [docs/ledger.md](docs/ledger.md) |
 | `accounts` | Account holders (DNI, RTN, passport), customer accounts with check-digit numbers, status and its history |
+| `transactions` | Transaction engine: deposits, withdrawals, transfers and reversals, idempotency keys, lifecycle and status history — see [docs/transactions.md](docs/transactions.md) |
 
-Dependencies only go one way: `accounts → ledger → shared`, and every business
-module uses `identity` only for its permission names. Business modules
-(transactions, transfers, payments, ...) are added phase by phase.
+Dependencies only go one way: `transactions → accounts → ledger → shared`, and
+every business module uses `identity` only for its permission names. Business
+modules (payments, reconciliation, ...) are added phase by phase.
 Architectural decisions are documented as ADRs in [docs/adr](docs/adr/README.md),
 and the REST rules in [docs/api-conventions.md](docs/api-conventions.md).
 
@@ -130,7 +133,8 @@ The administrator only manages users (segregation of duties). To work with
 accounts, create an `OPERATOR` (and an `AUDITOR` to read the ledger) with
 `POST /api/v1/users`, log in as that user, then follow the examples in
 [docs/ledger.md](docs/ledger.md#example-open-an-account-as-an-operator); to move
-money, [docs/transactions.md](docs/transactions.md#example-a-deposit-and-its-retry-as-an-operator).
+money, [docs/transactions.md](docs/transactions.md#example-a-deposit-and-its-retry-as-an-operator)
+(and [a transfer and its reversal](docs/transactions.md#example-a-transfer-and-its-reversal)).
 
 ### Run everything in containers
 
@@ -198,13 +202,18 @@ paginated (`?page=0&size=20`). Full rules:
 ## Continuous integration
 
 Every push and pull request to `main` or `develop` runs
-[Backend CI](.github/workflows/backend-ci.yml), with three parallel jobs:
+[Backend CI](.github/workflows/backend-ci.yml):
 
 | Job | What it checks |
 |---|---|
 | **Build and test** | Compiles with Java 25, runs the full test suite (including database, concurrency and module boundary tests against PostgreSQL), publishes a *Test results* check, writes a tests and coverage summary on the run page, and uploads test and coverage (JaCoCo) reports as artifacts |
 | **Build Docker image** | Builds the production image from `backend/Dockerfile` (not published) |
 | **Migration guard** | Fails if a merged Flyway migration is modified, deleted or renamed, or if a new one is misnamed or out of order |
+| **API contract** | After *Build and test*: fails if the code changes the REST API without updating the reviewed OpenAPI snapshot [docs/api/openapi.json](docs/api/openapi.json) |
+
+[Branch policy](.github/workflows/branch-policy.yml) runs on every pull request:
+**Branch policy** fails if a pull request into `main` does not come from
+`develop`, the only branch released into `main`.
 
 [Security](.github/workflows/security.yml) runs on every push and pull request
 to `main` or `develop`, and every Monday:
@@ -227,7 +236,7 @@ dependencies, GitHub Actions and Docker base images.
 | 2 | Identity, security and access control | ✅ Done |
 | 3 | Accounts and financial ledger | ✅ Done |
 | 4 | Transaction processing engine | ✅ Done |
-| 5 | Internal transfers and reversals | Planned |
+| 5 | Internal transfers and reversals | ✅ Done |
 | 6 | Payment processing and simulated integrations | Planned |
 | 7 | Reconciliation and operational reliability | Planned |
 | 8 | Advanced testing and security hardening | Planned |

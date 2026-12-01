@@ -62,9 +62,17 @@ class TransactionStatusTests {
     }
 
     @ParameterizedTest
-    @EnumSource(TransactionType.class)
-    void depositsAndWithdrawalsNeverWaitNorFailNorAreReversedYet(TransactionType type) {
+    @EnumSource(names = {"DEPOSIT", "WITHDRAWAL", "TRANSFER"})
+    void depositsWithdrawalsAndTransfersNeverWaitNorFailButCanBeReversed(TransactionType type) {
+        assertThat(type.isReversible()).isTrue();
         assertThat(EnumSet.allOf(TransactionStatus.class)).filteredOn(type::uses)
+                .containsExactlyInAnyOrder(CREATED, PROCESSING, COMPLETED, REJECTED, REVERSED);
+    }
+
+    @Test
+    void aReversalNeverWaitsNorFailsAndCannotBeReversed() {
+        assertThat(TransactionType.REVERSAL.isReversible()).isFalse();
+        assertThat(EnumSet.allOf(TransactionStatus.class)).filteredOn(TransactionType.REVERSAL::uses)
                 .containsExactlyInAnyOrder(CREATED, PROCESSING, COMPLETED, REJECTED);
     }
 
