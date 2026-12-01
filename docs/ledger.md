@@ -58,9 +58,10 @@ Each entry is balanced (1000.00 = 1000.00, 250.50 = 250.50). On the customer's
 statement a **credit is money in** and a **debit is money out**, as on any bank
 statement.
 
-Deposits and withdrawals are made through the transaction engine
-([transactions.md](transactions.md)), which posts these entries; transfers arrive in
-Phase 5. No endpoint posts to the ledger directly.
+Deposits, withdrawals, transfers and reversals are made through the transaction
+engine ([transactions.md](transactions.md)), which posts these entries. No endpoint
+posts to the ledger directly, and no entry is ever changed or deleted: a mistake is
+corrected by a reversal, a new entry that moves the money back.
 
 ## Rules and where they are enforced
 
