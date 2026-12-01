@@ -3,6 +3,7 @@ package io.github.kenercartagena.tps.identity.domain;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.github.kenercartagena.tps.identity.Permissions;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -10,6 +11,10 @@ import org.junit.jupiter.api.Test;
  * it must be deliberate, so every role's permissions are pinned exactly.
  */
 class RoleTests {
+
+    /** Every permission that moves money. */
+    private static final List<String> MONEY_MOVEMENTS = List.of(Permissions.DEPOSIT_EXECUTE,
+            Permissions.WITHDRAWAL_EXECUTE, Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE);
 
     @Test
     void systemAdminManagesUsersButHasNoFinancialPermissions() {
@@ -21,7 +26,8 @@ class RoleTests {
     void operatorManagesAccountsAndMovesMoneyButNotUsersNorTheLedger() {
         assertThat(Role.OPERATOR.permissions()).containsExactlyInAnyOrder(
                 Permissions.ACCOUNT_READ, Permissions.ACCOUNT_MANAGE, Permissions.TRANSACTION_READ,
-                Permissions.DEPOSIT_EXECUTE, Permissions.WITHDRAWAL_EXECUTE);
+                Permissions.DEPOSIT_EXECUTE, Permissions.WITHDRAWAL_EXECUTE,
+                Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE);
     }
 
     @Test
@@ -55,8 +61,7 @@ class RoleTests {
     @Test
     void noRoleManagesUsersAndMovesMoney() {
         for (Role role : Role.values()) {
-            boolean movesMoney = role.permissions().contains(Permissions.DEPOSIT_EXECUTE)
-                    || role.permissions().contains(Permissions.WITHDRAWAL_EXECUTE);
+            boolean movesMoney = MONEY_MOVEMENTS.stream().anyMatch(role.permissions()::contains);
             assertThat(role.permissions().contains(Permissions.USER_MANAGE) && movesMoney)
                     .as("%s manages users and moves money", role)
                     .isFalse();
@@ -66,8 +71,7 @@ class RoleTests {
     /** Auditors read everything and change nothing. */
     @Test
     void theAuditorNeverMovesMoney() {
-        assertThat(Role.AUDITOR.permissions())
-                .doesNotContain(Permissions.DEPOSIT_EXECUTE, Permissions.WITHDRAWAL_EXECUTE);
+        assertThat(Role.AUDITOR.permissions()).doesNotContainAnyElementsOf(MONEY_MOVEMENTS);
     }
 
     /** The ledger is the auditor's view of the books; operators work through accounts. */

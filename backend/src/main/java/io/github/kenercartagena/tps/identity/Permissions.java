@@ -42,6 +42,12 @@ public final class Permissions {
     /** Withdraw money from a customer account (cash at a branch). */
     public static final String WITHDRAWAL_EXECUTE = "WITHDRAWAL_EXECUTE";
 
+    /** Move money from one customer account to another. */
+    public static final String TRANSFER_EXECUTE = "TRANSFER_EXECUTE";
+
+    /** Reverse a completed deposit, withdrawal or transfer. */
+    public static final String REVERSAL_EXECUTE = "REVERSAL_EXECUTE";
+
     private Permissions() {
     }
 }
