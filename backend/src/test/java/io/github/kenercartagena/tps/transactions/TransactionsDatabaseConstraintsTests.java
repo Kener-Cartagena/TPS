@@ -17,6 +17,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,10 +26,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Transaction rules that PostgreSQL enforces by itself (migration {@code V6}), checked with
+ * Transaction rules that PostgreSQL enforces by itself (migrations {@code V6} and
+ * {@code V7}), checked with
  * SQL that bypasses the application. Each statement runs in a transaction that is rolled
- * back. CHECK constraints are evaluated before foreign keys, so inserted rows may reference
- * ids that do not exist: the CHECK under test is what rejects them ({@code 23514}).
+ * back. CHECK constraints and unique indexes are evaluated before foreign keys, so inserted
+ * rows may reference ids that do not exist: the rule under test is what rejects them.
  */
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -71,6 +73,37 @@ class TransactionsDatabaseConstraintsTests {
     }
 
     @Test
+    void aTransferUsesTwoDifferentAccounts() {
+        UUID account = UUID.randomUUID();
+
+        assertRejected(CHECK_VIOLATION, insert("TRANSFER", "CREATED", "10.00", "'%s'".formatted(account),
+                "'%s'".formatted(account)));
+        assertRejected(CHECK_VIOLATION, insert("TRANSFER", "CREATED", "10.00", "'%s'".formatted(account), "NULL"));
+    }
+
+    @Test
+    void everyReversalAndOnlyAReversalPointsToItsOriginalAndGivesItsReason() {
+        UUID original = UUID.randomUUID();
+
+        // A reversal without its original, or without its reason.
+        assertRejected(CHECK_VIOLATION, reversal("CREATED", null, "'Reason'"));
+        assertRejected(CHECK_VIOLATION, reversal("CREATED", original, "NULL"));
+        // A deposit that points to an original.
+        assertRejected(CHECK_VIOLATION, """
+                INSERT INTO transactions (id, type, status, amount, currency, destination_account_id,
+                                          reversed_transaction_id, idempotency_key, request_hash,
+                                          created_by, created_at, updated_at)
+                VALUES ('%s', 'DEPOSIT', 'CREATED', 10, 'HNL', '%s', '%s', '%s', '%s', '%s', now(), now())"""
+                .formatted(UUID.randomUUID(), UUID.randomUUID(), original, UUID.randomUUID(), "a".repeat(64),
+                        UUID.randomUUID()));
+    }
+
+    @Test
+    void aReversalIsNeverReversed() {
+        assertRejected(CHECK_VIOLATION, reversal("REVERSED", UUID.randomUUID(), "'Reason'"));
+    }
+
+    @Test
     void theAmountIsPositive() {
         assertRejected(CHECK_VIOLATION, deposit("CREATED", "0.00"));
         assertRejected(CHECK_VIOLATION, deposit("CREATED", "-1.00"));
@@ -101,6 +134,33 @@ class TransactionsDatabaseConstraintsTests {
                 SELECT '%s', 'DEPOSIT', 'CREATED', 5, 'HNL', destination_account_id,
                        idempotency_key, request_hash, created_by, now(), now()
                 FROM transactions WHERE id = '%s'""".formatted(UUID.randomUUID(), stored.id()));
+    }
+
+    @Test
+    void onlyOneReversalOfATransactionCompletes() {
+        AccountView account = fixtures.accountWith("0");
+        TransactionView deposit = completedDeposit(account);
+        assertThat(fixtures.reverse(deposit.id(), newKey()).transaction().status().name())
+                .isEqualTo("COMPLETED");
+
+        assertRejected(UNIQUE_VIOLATION, """
+                INSERT INTO transactions (id, type, status, amount, currency, source_account_id,
+                                          reversed_transaction_id, description, idempotency_key,
+                                          request_hash, journal_entry_id, created_by, created_at,
+                                          updated_at, processed_at)
+                VALUES ('%s', 'REVERSAL', 'COMPLETED', 10, 'HNL', '%s', '%s', 'Again', '%s', '%s',
+                        '%s', '%s', now(), now(), now())"""
+                .formatted(UUID.randomUUID(), account.id(), deposit.id(), UUID.randomUUID(), "a".repeat(64),
+                        UUID.randomUUID(), fixtures.actorId()));
+    }
+
+    @Test
+    void theOriginalOfAReversalNeverChanges() {
+        TransactionView deposit = completedDeposit(fixtures.accountWith("0"));
+        TransactionView reversal = fixtures.reverse(deposit.id(), newKey()).transaction();
+
+        assertRejected(RESTRICT_VIOLATION, "UPDATE transactions SET reversed_transaction_id = '%s' WHERE id = '%s'"
+                .formatted(UUID.randomUUID(), reversal.id()));
     }
 
     @Test
@@ -149,6 +209,26 @@ class TransactionsDatabaseConstraintsTests {
 
     private static String deposit(String status, String amount) {
         return insert("DEPOSIT", status, amount, "NULL", "'%s'".formatted(UUID.randomUUID()));
+    }
+
+    /**
+     * A reversal of the given original (or none), with a journal entry and outcome time
+     * exactly when the status needs them, so only the rule under test can fail.
+     */
+    private static String reversal(String status, @Nullable UUID original, String reasonSql) {
+        boolean moved = status.equals("COMPLETED") || status.equals("REVERSED");
+        return """
+                INSERT INTO transactions (id, type, status, amount, currency, source_account_id,
+                                          reversed_transaction_id, description, idempotency_key,
+                                          request_hash, journal_entry_id, created_by, created_at,
+                                          updated_at, processed_at)
+                VALUES ('%s', 'REVERSAL', '%s', 10, 'HNL', '%s', %s, %s, '%s', '%s', %s, '%s',
+                        now(), now(), %s)"""
+                .formatted(UUID.randomUUID(), status, UUID.randomUUID(),
+                        original == null ? "NULL" : "'%s'".formatted(original), reasonSql,
+                        UUID.randomUUID(), "a".repeat(64),
+                        moved ? "'%s'".formatted(UUID.randomUUID()) : "NULL", UUID.randomUUID(),
+                        moved ? "now()" : "NULL");
     }
 
     private static String insert(String type, String status, String amount, String source,

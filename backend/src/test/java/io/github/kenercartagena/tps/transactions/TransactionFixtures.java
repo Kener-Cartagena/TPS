@@ -59,6 +59,10 @@ final class TransactionFixtures {
         return engine.submit(request, key, actorId);
     }
 
+    TransactionOutcome reverse(UUID transactionId, IdempotencyKey key) {
+        return engine.reverse(transactionId, "Reversed by a test", key, actorId);
+    }
+
     Money balanceOf(AccountView account) {
         return Money.of(accounts.balance(account.id()).ledgerBalance(), Currency.HNL);
     }
