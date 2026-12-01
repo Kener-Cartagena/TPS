@@ -29,6 +29,9 @@ services:
 
   backend:
     profiles: ["app"]
+    # The name of the image built from backend/. CI builds it first with its layer
+    # cache and starts it with `--no-build` (the Smoke test job).
+    image: tps-backend:local
     build:
       context: ./backend
     environment:

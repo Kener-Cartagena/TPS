@@ -14,17 +14,21 @@
 #                    or a new one is misnamed or out of order.
 #   api-contract  -> fails if the code changes the public REST API without updating
 #                    the reviewed snapshot docs/api/openapi.json.
+#   smoke         -> starts the production image with PostgreSQL (docker compose) and
+#                    drives the real API: login, account, deposit, payments through the
+#                    simulated provider, balance.
 #
 # build, docker and migrations run IN PARALLEL. api-contract has `needs: build`:
 # it waits for build, and only runs if build passed, because it uses a file build
 # produced. That is how jobs depend on each other, and how they pass files: jobs
 # run on different machines, so a file travels as an "artifact" (upload in one job,
-# download in the other).
+# download in the other). smoke has `needs: docker`: it rebuilds the same image from
+# the layer cache that docker just filled, which takes seconds.
 #
 # If any job fails, the run is marked ❌ and — with branch protection enabled —
 # the pull request cannot be merged.
 #
-# Coming in Phase 9 (CD): a `publish` job with `needs: [build, docker]` that
+# Coming in Phase 9 (CD): a `publish` job with `needs: [build, smoke]` that
 # pushes the image to a registry and deploys it, only after both jobs pass.
 # =============================================================================
 
@@ -225,3 +229,52 @@ jobs:
       # Fails, with the diff in the run summary, if they differ.
       - name: Compare with the committed snapshot
         run: bash .github/scripts/check-api-contract.sh generated/openapi.json
+
+  smoke:
+    # Candidate for a required status check: the tests prove the code works; this
+    # proves the image that would be deployed starts and works (see CONTRIBUTING.md).
+    name: Smoke test
+    # Waits for `docker`: if the image does not build there is nothing to start, and
+    # once it has built, every layer is in the cache.
+    needs: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # The same build as the docker job, read from its cache (no cache-to: nothing
+      # new to save). load: true puts the image in the runner's local Docker, under
+      # the name docker-compose.yml expects, instead of discarding it.
+      - name: Build image from the cache
+        uses: docker/build-push-action@v7
+        with:
+          context: backend
+          load: true
+          tags: tps-backend:local
+          cache-from: type=gha
+
+      # PostgreSQL + the backend with the prod profile, exactly as docker-compose.yml
+      # defines them (no .env here, so its throwaway local values are used).
+      # --no-build: use the image built above. --wait: return only when every
+      # container is healthy (the backend's healthcheck is its readiness probe), and
+      # fail if one is not within the timeout.
+      - name: Start PostgreSQL and the backend
+        run: docker compose --profile app up --no-build --wait --wait-timeout 180
+
+      - name: Run the smoke test
+        run: bash .github/scripts/smoke-test.sh
+
+      # The application log explains most failures (a missing variable, a migration
+      # error, a provider error). Only when something failed.
+      - name: Show container logs
+        if: ${{ failure() }}
+        run: docker compose --profile app logs --no-color
+
+      - name: Stop the containers
+        if: ${{ always() }}
+        run: docker compose --profile app down --volumes

@@ -153,6 +153,13 @@ PostgreSQL container, on <http://localhost:8080>. The backend container reports
 `healthy` once its readiness probe (application + database) passes:
 `docker compose ps`.
 
+To check that the running image works end to end, as CI does (needs `curl` and
+`jq`):
+
+```bash
+bash .github/scripts/smoke-test.sh
+```
+
 ### Run the tests
 
 ```bash
@@ -218,6 +225,7 @@ Every push and pull request to `main` or `develop` runs
 | **Build Docker image** | Builds the production image from `backend/Dockerfile` (not published) |
 | **Migration guard** | Fails if a merged Flyway migration is modified, deleted or renamed, or if a new one is misnamed or out of order |
 | **API contract** | After *Build and test*: fails if the code changes the REST API without updating the reviewed OpenAPI snapshot [docs/api/openapi.json](docs/api/openapi.json) |
+| **Smoke test** | After *Build Docker image*: starts that image with PostgreSQL (`docker compose`, `prod` profile) and drives the real API — login, account, deposit, payments through the simulated provider (one completed by the background worker), balance |
 
 [Branch policy](.github/workflows/branch-policy.yml) runs on every pull request:
 **Branch policy** fails if a pull request into `main` does not come from
