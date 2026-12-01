@@ -8,9 +8,8 @@ import java.util.UUID;
  * Balances of an account, as decimal strings.
  *
  * @param ledgerBalance    the sum of every posted movement
- * @param availableBalance what the holder can use: the ledger balance minus funds on hold.
- *                         Holds arrive with pending operations (Phases 4 and 6); until
- *                         then both balances are equal
+ * @param availableBalance what the holder can use: the ledger balance minus the money on
+ *                         hold for pending payments
  * @param asOf             when the balances were read
  */
 public record AccountBalanceView(

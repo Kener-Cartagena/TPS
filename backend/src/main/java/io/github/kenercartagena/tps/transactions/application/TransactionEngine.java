@@ -1,13 +1,14 @@
 package io.github.kenercartagena.tps.transactions.application;
 
 import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
-import io.github.kenercartagena.tps.transactions.domain.IdempotencyKey;
+import io.github.kenercartagena.tps.transactions.IdempotencyKey;
 import io.github.kenercartagena.tps.transactions.domain.RequestFingerprint;
 import io.github.kenercartagena.tps.transactions.domain.Transaction;
 import io.github.kenercartagena.tps.transactions.domain.TransactionRepository;
 import io.github.kenercartagena.tps.transactions.domain.TransactionsErrorCode;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -57,13 +58,25 @@ public class TransactionEngine {
      *         used for a different request
      */
     public TransactionOutcome submit(TransactionRequest request, IdempotencyKey key, UUID actorId) {
+        return submit(request, key, actorId, transaction -> {
+        });
+    }
+
+    /**
+     * The same, and calls {@code onRecorded} with a new transaction (never on a retry)
+     * inside the database transaction that records it, once its outcome is known: what it
+     * stores commits or rolls back with the transaction.
+     */
+    TransactionOutcome submit(TransactionRequest request, IdempotencyKey key, UUID actorId,
+            Consumer<Transaction> onRecorded) {
         RequestFingerprint fingerprint = request.fingerprint();
         Optional<Transaction> previous = findByKey(actorId, key);
         if (previous.isPresent()) {
             return replay(previous.get(), fingerprint);
         }
         try {
-            return new TransactionOutcome(TransactionView.of(processor.process(request, key, actorId)), false);
+            return new TransactionOutcome(
+                    TransactionView.of(processor.process(request, key, actorId, onRecorded)), false);
         } catch (DataIntegrityViolationException ex) {
             // Most likely a concurrent request with the same key committed first. If so,
             // answer with its result; otherwise it is another integrity problem: rethrow.

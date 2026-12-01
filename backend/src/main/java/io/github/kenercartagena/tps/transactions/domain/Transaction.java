@@ -2,6 +2,8 @@ package io.github.kenercartagena.tps.transactions.domain;
 
 import io.github.kenercartagena.tps.shared.money.Currency;
 import io.github.kenercartagena.tps.shared.money.Money;
+import io.github.kenercartagena.tps.transactions.IdempotencyKey;
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -19,15 +21,16 @@ import org.hibernate.annotations.UuidGenerator;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One financial operation and its outcome. The schema is defined by migrations {@code V6}
- * and {@code V7}.
+ * One financial operation and its outcome. The schema is defined by migrations {@code V6},
+ * {@code V7} and {@code V8}.
  *
  * <p>What was requested (type, amount, accounts, the transaction it reverses, idempotency
  * key, fingerprint, who and when) never changes after creation. Only the status moves,
- * through {@link #start}, {@link #complete}, {@link #reject} and {@link #markReversed},
- * each following {@link TransactionStatus} and {@link TransactionType#uses}; each returns
- * the history record to store. A transition that breaks those rules is a bug in the
- * engine, never a client error, so it throws {@link IllegalStateException}.
+ * through {@link #start}, {@link #awaitSettlement}, {@link #complete}, {@link #reject},
+ * {@link #fail} and {@link #markReversed}, each following {@link TransactionStatus} and
+ * {@link TransactionType#uses}; each returns the history record to store. A transition
+ * that breaks those rules is a bug in the engine, never a client error, so it throws
+ * {@link IllegalStateException}.
  */
 @Entity
 @Table(name = "transactions")
@@ -160,9 +163,20 @@ public class Transaction {
 
     // ---- Lifecycle -----------------------------------------------------------------
 
-    /** {@code CREATED → PROCESSING}: execution begins. */
+    /**
+     * {@code CREATED → PROCESSING}: execution begins; or {@code PENDING → PROCESSING}: the
+     * provider confirmed the payment, and its money moves now.
+     */
     public TransactionStatusChange start(@Nullable UUID actorId, Instant now) {
         return changeTo(TransactionStatus.PROCESSING, null, actorId, now);
+    }
+
+    /**
+     * {@code CREATED → PENDING}: its rules passed and its amount is held; it now waits for
+     * the provider. Only for the types that {@link TransactionType#settlesLater settle later}.
+     */
+    public TransactionStatusChange awaitSettlement(@Nullable UUID actorId, Instant now) {
+        return changeTo(TransactionStatus.PENDING, null, actorId, now);
     }
 
     /** {@code PROCESSING → COMPLETED}: the money moved with this journal entry. */
@@ -175,19 +189,34 @@ public class Transaction {
     }
 
     /**
-     * {@code → REJECTED}: a business rule refused the operation; no money moved.
+     * {@code → REJECTED}: a business rule refused the operation (or the provider declined a
+     * payment); no money moved.
      *
      * @param code   error code of the rule, e.g. {@code INSUFFICIENT_FUNDS}
      * @param detail explanation for the client (the error's message)
      */
     public TransactionStatusChange reject(String code, String detail, @Nullable UUID actorId,
             Instant now) {
+        return end(TransactionStatus.REJECTED, code, detail, actorId, now);
+    }
+
+    /**
+     * {@code PENDING → FAILED}: the provider will not process it, for a technical reason;
+     * no money moved. Recorded like a rejection, with a code and a detail.
+     */
+    public TransactionStatusChange fail(String code, String detail, @Nullable UUID actorId,
+            Instant now) {
+        return end(TransactionStatus.FAILED, code, detail, actorId, now);
+    }
+
+    private TransactionStatusChange end(TransactionStatus target, String code, String detail,
+            @Nullable UUID actorId, Instant now) {
         Objects.requireNonNull(code, "code");
         Objects.requireNonNull(detail, "detail");
         if (code.isBlank() || code.length() > MAX_REJECTION_CODE_LENGTH) {
             throw new IllegalArgumentException("A rejection code is 1 to 50 characters");
         }
-        TransactionStatusChange change = changeTo(TransactionStatus.REJECTED, code, actorId, now);
+        TransactionStatusChange change = changeTo(target, code, actorId, now);
         this.rejectionCode = code;
         this.rejectionDetail = truncate(detail, MAX_REJECTION_DETAIL_LENGTH);
         this.processedAt = now;

@@ -1,6 +1,7 @@
 package io.github.kenercartagena.tps.accounts.application;
 
 import io.github.kenercartagena.tps.accounts.domain.Account;
+import io.github.kenercartagena.tps.accounts.domain.AccountHoldRepository;
 import io.github.kenercartagena.tps.accounts.domain.AccountHolderRepository;
 import io.github.kenercartagena.tps.accounts.domain.AccountNumber;
 import io.github.kenercartagena.tps.accounts.domain.AccountRepository;
@@ -8,12 +9,13 @@ import io.github.kenercartagena.tps.accounts.AccountStatus;
 import io.github.kenercartagena.tps.accounts.domain.AccountStatusChange;
 import io.github.kenercartagena.tps.accounts.domain.AccountStatusChangeRepository;
 import io.github.kenercartagena.tps.accounts.domain.AccountsErrorCode;
+import io.github.kenercartagena.tps.accounts.domain.HoldStatus;
 import io.github.kenercartagena.tps.ledger.Ledger;
 import io.github.kenercartagena.tps.ledger.LedgerAccountType;
-import io.github.kenercartagena.tps.ledger.LedgerBalance;
 import io.github.kenercartagena.tps.ledger.NewLedgerAccount;
 import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
+import io.github.kenercartagena.tps.shared.money.Money;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
@@ -44,14 +46,17 @@ public class AccountService {
     private final AccountRepository accounts;
     private final AccountHolderRepository holders;
     private final AccountStatusChangeRepository statusChanges;
+    private final AccountHoldRepository holds;
     private final Ledger ledger;
     private final Clock clock;
 
     AccountService(AccountRepository accounts, AccountHolderRepository holders,
-            AccountStatusChangeRepository statusChanges, Ledger ledger, Clock clock) {
+            AccountStatusChangeRepository statusChanges, AccountHoldRepository holds, Ledger ledger,
+            Clock clock) {
         this.accounts = accounts;
         this.holders = holders;
         this.statusChanges = statusChanges;
+        this.holds = holds;
         this.ledger = ledger;
         this.clock = clock;
     }
@@ -121,11 +126,12 @@ public class AccountService {
     public AccountBalanceView balance(UUID accountId) {
         Account account = find(accountId);
         Instant asOf = clock.instant();
-        LedgerBalance balance = ledger.balanceOf(account.getLedgerAccountId());
-        String amount = balance.balance().toPlainString();
-        // No holds exist yet (Phase 6), so all of the balance is available.
+        Money ledgerBalance = ledger.balanceOf(account.getLedgerAccountId()).balance();
+        Money held = Money.of(holds.sumByAccountIdAndStatus(accountId, HoldStatus.ACTIVE),
+                account.getCurrency());
         return new AccountBalanceView(account.getId(), account.getAccountNumber().value(),
-                account.getCurrency(), amount, amount, asOf);
+                account.getCurrency(), ledgerBalance.toPlainString(),
+                ledgerBalance.minus(held).toPlainString(), asOf);
     }
 
     /** The movements of an account, newest first. */

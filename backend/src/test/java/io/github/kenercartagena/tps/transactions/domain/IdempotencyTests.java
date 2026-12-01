@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.kenercartagena.tps.shared.money.Currency;
 import io.github.kenercartagena.tps.shared.money.Money;
+import io.github.kenercartagena.tps.transactions.Beneficiary;
+import io.github.kenercartagena.tps.transactions.IdempotencyKey;
 import io.github.kenercartagena.tps.transactions.application.TransactionRequest;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -116,8 +118,44 @@ class IdempotencyTests {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void aPaymentIsIdentifiedByItsBeneficiaryToo() {
+        Money amount = Money.of("10.00", Currency.HNL);
+        TransactionRequest base = TransactionRequest.payment(ACCOUNT, amount,
+                new Beneficiary("Water Company", "HN00BANK0001"), "Invoice 42");
+
+        assertThat(TransactionRequest.payment(ACCOUNT, Money.of("10", Currency.HNL),
+                new Beneficiary(" Water Company ", "HN00BANK0001"), "Invoice 42").fingerprint())
+                .as("the same payment, written differently").isEqualTo(base.fingerprint());
+        assertThat(TransactionRequest.payment(ACCOUNT, amount, new Beneficiary("Water Company", "HN00BANK0002"),
+                "Invoice 42").fingerprint()).as("another beneficiary account").isNotEqualTo(base.fingerprint());
+        assertThat(TransactionRequest.payment(ACCOUNT, amount, new Beneficiary("Power Company", "HN00BANK0001"),
+                "Invoice 42").fingerprint()).as("another beneficiary name").isNotEqualTo(base.fingerprint());
+        assertThat(TransactionRequest.withdrawal(ACCOUNT, amount, "Invoice 42").fingerprint())
+                .as("a withdrawal of the same amount").isNotEqualTo(base.fingerprint());
+    }
+
+    @Test
+    void onlyAPaymentHasABeneficiary() {
+        Money amount = Money.of("10.00", Currency.HNL);
+
+        assertThatThrownBy(() -> new TransactionRequest(TransactionType.WITHDRAWAL, amount, ACCOUNT, null, null,
+                null, new Beneficiary("Water Company", "HN00BANK0001")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new TransactionRequest(TransactionType.PAYMENT, amount, ACCOUNT, null, null,
+                null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "abc", "HN00-BANK", "hn00bank0001", "A1234567890123456789012345678901234"})
+    void aBeneficiaryAccountIs4To34UppercaseLettersAndDigits(String accountNumber) {
+        assertThatThrownBy(() -> new Beneficiary("Water Company", accountNumber))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     private static TransactionRequest reversal(UUID original, String reason) {
         return new TransactionRequest(TransactionType.REVERSAL, Money.of("10.00", Currency.HNL), ACCOUNT,
-                null, original, reason);
+                null, original, reason, null);
     }
 }

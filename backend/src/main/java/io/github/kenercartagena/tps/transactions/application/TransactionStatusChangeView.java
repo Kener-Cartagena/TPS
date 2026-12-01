@@ -1,6 +1,6 @@
 package io.github.kenercartagena.tps.transactions.application;
 
-import io.github.kenercartagena.tps.transactions.domain.TransactionStatus;
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import io.github.kenercartagena.tps.transactions.domain.TransactionStatusChange;
 import java.time.Instant;
 import java.util.UUID;

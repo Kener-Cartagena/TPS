@@ -1,8 +1,8 @@
 package io.github.kenercartagena.tps.transactions.application;
 
 import io.github.kenercartagena.tps.shared.money.Currency;
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import io.github.kenercartagena.tps.transactions.domain.Transaction;
-import io.github.kenercartagena.tps.transactions.domain.TransactionStatus;
 import io.github.kenercartagena.tps.transactions.domain.TransactionType;
 import java.time.Instant;
 import java.util.UUID;

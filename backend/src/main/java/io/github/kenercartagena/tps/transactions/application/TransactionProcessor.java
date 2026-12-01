@@ -7,19 +7,17 @@ import io.github.kenercartagena.tps.ledger.Ledger;
 import io.github.kenercartagena.tps.ledger.LedgerBalance;
 import io.github.kenercartagena.tps.ledger.PostedJournalEntry;
 import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
+import io.github.kenercartagena.tps.transactions.IdempotencyKey;
 import io.github.kenercartagena.tps.transactions.application.MoneyMovement.Leg;
-import io.github.kenercartagena.tps.transactions.domain.IdempotencyKey;
 import io.github.kenercartagena.tps.transactions.domain.Transaction;
 import io.github.kenercartagena.tps.transactions.domain.TransactionRepository;
 import io.github.kenercartagena.tps.transactions.domain.TransactionStatusChange;
 import io.github.kenercartagena.tps.transactions.domain.TransactionStatusChangeRepository;
-import io.github.kenercartagena.tps.transactions.domain.TransactionType;
 import io.github.kenercartagena.tps.transactions.domain.TransactionsErrorCode;
 import java.time.Clock;
-import java.util.EnumMap;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,14 +33,22 @@ import org.springframework.transaction.annotation.Transactional;
  *   <li>Lock the customer accounts ({@code FOR SHARE}): their status cannot change now.</li>
  *   <li>Insert the transaction ({@code CREATED}). Its idempotency key is unique: a
  *       concurrent request with the same key waits here until this one ends.</li>
- *   <li>{@code PROCESSING}: check the rules of the type, which may lock rows of their own
- *       (a reversal locks its original, {@code FOR UPDATE}).</li>
+ *   <li>{@code PROCESSING} (a payment stays {@code CREATED}: it is not executed now):
+ *       check the rules of the type, which may lock rows of their own (a reversal locks
+ *       its original, {@code FOR UPDATE}).</li>
  *   <li>Lock the ledger accounts ({@code FOR UPDATE}) and check the common rules with the
  *       balances that cannot change any more.</li>
  *   <li>A rule fails: {@code REJECTED} with its code, and the transaction commits
  *       normally, so the rejection is recorded and a retry gets the same answer.</li>
- *   <li>Every rule passes: post the journal entry, then {@code COMPLETED}, then what else
- *       the type changes (a reversal marks its original {@code REVERSED}).</li>
+ *   <li>Every rule passes:
+ *     <ul>
+ *       <li>a type that settles later (a payment): hold the amount, then
+ *           {@code PENDING}. The money moves when the provider confirms
+ *           ({@link PaymentTransactionService});</li>
+ *       <li>any other: post the journal entry, then {@code COMPLETED}, then what else the
+ *           type changes (a reversal marks its original {@code REVERSED}).</li>
+ *     </ul>
+ *   </li>
  * </ol>
  *
  * <p>Every operation takes its locks in this order: customer accounts, its own
@@ -69,24 +75,30 @@ class TransactionProcessor {
     private final Ledger ledger;
     private final AvailableFunds availableFunds;
     private final LockTimeout lockTimeout;
-    private final Map<TransactionType, OperationHandler> handlers;
+    private final OperationHandlers handlers;
     private final Clock clock;
 
     TransactionProcessor(TransactionRepository transactions, TransactionStatusChangeRepository history,
             Accounts accounts, Ledger ledger, AvailableFunds availableFunds, LockTimeout lockTimeout,
-            List<OperationHandler> handlers, Clock clock) {
+            OperationHandlers handlers, Clock clock) {
         this.transactions = transactions;
         this.history = history;
         this.accounts = accounts;
         this.ledger = ledger;
         this.availableFunds = availableFunds;
         this.lockTimeout = lockTimeout;
-        this.handlers = byType(handlers);
+        this.handlers = handlers;
         this.clock = clock;
     }
 
+    /**
+     * @param onRecorded called with the transaction once its outcome is known, before the
+     *                   database transaction commits: what it stores commits or rolls back
+     *                   with the transaction
+     */
     @Transactional
-    public Transaction process(TransactionRequest request, IdempotencyKey key, UUID actorId) {
+    public Transaction process(TransactionRequest request, IdempotencyKey key, UUID actorId,
+            Consumer<Transaction> onRecorded) {
         lockTimeout.applyToCurrentTransaction();
         Map<UUID, OperableAccount> locked = accounts.lockForOperation(request.accountIds());
 
@@ -98,9 +110,12 @@ class TransactionProcessor {
         // any balance is locked.
         transactions.saveAndFlush(transaction);
         history.save(TransactionStatusChange.creation(transaction));
-        history.save(transaction.start(actorId, clock.instant()));
+        boolean settlesLater = transaction.getType().settlesLater();
+        if (!settlesLater) {
+            history.save(transaction.start(actorId, clock.instant()));
+        }
 
-        OperationHandler handler = handlers.get(transaction.getType());
+        OperationHandler handler = handlers.of(transaction.getType());
         MoneyMovement movement = handler.movementOf(transaction, locked);
         BusinessRuleViolationException rule = brokenRule(handler, transaction, movement);
         if (rule != null) {
@@ -108,15 +123,20 @@ class TransactionProcessor {
                     clock.instant()));
             log.info("Transaction {} ({}) rejected: {}", transaction.getId(), transaction.getType(),
                     rule.getErrorCode().code());
-            return transaction;
+        } else if (settlesLater) {
+            hold(transaction, movement);
+            history.save(transaction.awaitSettlement(actorId, clock.instant()));
+            log.info("Transaction {} ({} {}) pending: amount on hold", transaction.getId(),
+                    transaction.getType(), transaction.getAmount());
+        } else {
+            PostedJournalEntry entry = ledger.post(movement.toJournalEntry(transaction.getAmount(),
+                    transaction.getId().toString(), actorId));
+            history.save(transaction.complete(entry.journalEntryId(), actorId, clock.instant()));
+            handler.onCompleted(transaction, actorId);
+            log.info("Transaction {} ({} {}) completed with journal entry {}", transaction.getId(),
+                    transaction.getType(), transaction.getAmount(), entry.journalEntryId());
         }
-
-        PostedJournalEntry entry = ledger.post(movement.toJournalEntry(transaction.getAmount(),
-                transaction.getId().toString(), actorId));
-        history.save(transaction.complete(entry.journalEntryId(), actorId, clock.instant()));
-        handler.onCompleted(transaction, actorId);
-        log.info("Transaction {} ({} {}) completed with journal entry {}", transaction.getId(),
-                transaction.getType(), transaction.getAmount(), entry.journalEntryId());
+        onRecorded.accept(transaction);
         return transaction;
     }
 
@@ -146,8 +166,8 @@ class TransactionProcessor {
 
     /**
      * The rules every movement must pass, for each customer account it touches: the status
-     * allows the direction, the currency matches, and a debited account has the funds.
-     * Plain Java on locked data, so the answer cannot change before the posting.
+     * allows the direction, the currency matches, and a debited account has the available
+     * funds. Plain Java on locked data, so the answer cannot change before the posting.
      *
      * @throws BusinessRuleViolationException the first rule that fails
      */
@@ -175,18 +195,16 @@ class TransactionProcessor {
         }
     }
 
-    private static Map<TransactionType, OperationHandler> byType(List<OperationHandler> handlers) {
-        Map<TransactionType, OperationHandler> byType = new EnumMap<>(TransactionType.class);
-        for (OperationHandler handler : handlers) {
-            if (byType.put(handler.type(), handler) != null) {
-                throw new IllegalStateException("Two handlers for " + handler.type());
+    /**
+     * Holds the amount in every customer account the movement will debit, while the ledger
+     * accounts are still locked: no other operation can spend it in between.
+     */
+    private void hold(Transaction transaction, MoneyMovement movement) {
+        for (Leg leg : movement.legs()) {
+            OperableAccount account = leg.customerAccount();
+            if (account != null && leg.direction() == EntryDirection.DEBIT) {
+                accounts.placeHold(account.id(), transaction.getId(), transaction.getAmount());
             }
         }
-        for (TransactionType type : TransactionType.values()) {
-            if (!byType.containsKey(type)) {
-                throw new IllegalStateException("No handler for " + type);
-            }
-        }
-        return byType;
     }
 }
