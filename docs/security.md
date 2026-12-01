@@ -40,7 +40,7 @@ A permission is added in the phase that introduces the operation it protects:
 | `WITHDRAWAL_EXECUTE` | | ✔ | | 4 ✅ |
 | `TRANSFER_EXECUTE` | | ✔ | | 5 ✅ |
 | `REVERSAL_EXECUTE` | | ✔ | | 5 ✅ |
-| `PAYMENT_EXECUTE` | | ✔ | | 6 |
+| `PAYMENT_EXECUTE` | | ✔ | | 6 ✅ |
 | `RECONCILIATION_RUN` | | ✔ | | 7 |
 | `RECONCILIATION_READ` | | ✔ | ✔ | 7 |
 | `AUDIT_READ` | | | ✔ | 7 |
@@ -71,7 +71,12 @@ Account holders, accounts and the ledger (`ACCOUNT_READ`, `ACCOUNT_MANAGE`,
 `LEDGER_READ`): see the endpoint table in [ledger.md](ledger.md#endpoints).
 Deposits, withdrawals, transfers, reversals and transactions (`DEPOSIT_EXECUTE`,
 `WITHDRAWAL_EXECUTE`, `TRANSFER_EXECUTE`, `REVERSAL_EXECUTE`, `TRANSACTION_READ`):
-see [transactions.md](transactions.md#endpoints).
+see [transactions.md](transactions.md#endpoints). Payments (`PAYMENT_EXECUTE`,
+`TRANSACTION_READ`): see [payments.md](payments.md#endpoints).
+
+The simulated payment provider (`/simulator/v1/**`) is not part of the TPS API: it has
+its own filter chain and accepts only its API key (`X-Api-Key`), never a user's token
+(see [payments.md](payments.md#the-simulated-provider)).
 
 Also public: `/actuator/health/**`, `/actuator/info`, `/v3/api-docs`,
 `/swagger-ui.html`. Everything else requires a token; unknown URLs answer `401`

@@ -1,0 +1,20 @@
+# Configuration for every test, on top of src/main/resources/application.yml.
+#
+# Spring Boot also reads application.yml from a "config" folder on the classpath, and
+# its values win over the main file. Setting them here, instead of in each test class,
+# keeps a single Spring context for most tests (a context is reused only by tests with
+# exactly the same configuration), so the build stays fast.
+
+tps:
+  payments:
+    provider:
+      # The simulator's late answer must outlast this, and a timeout test waits for it.
+      read-timeout: 500ms
+    # Longer than connect + read timeout, short enough for tests that wait for a lease.
+    attempt-lease: 5s
+    worker:
+      # Tests run the worker by hand (PaymentWorker.runOnce), so nothing happens behind
+      # their back and every step can be checked.
+      enabled: false
+  simulator:
+    late-answer: 1500ms

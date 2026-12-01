@@ -1,5 +1,6 @@
 package io.github.kenercartagena.tps.transactions.domain;
 
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;

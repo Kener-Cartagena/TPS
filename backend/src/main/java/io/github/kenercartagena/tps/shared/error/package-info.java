@@ -3,7 +3,8 @@
  *
  * <p>Modules signal failures by throwing one of the categories of {@link
  * io.github.kenercartagena.tps.shared.error.TpsException} (not found, conflict, business
- * rule violation, authentication failed), each with a module-specific {@link
+ * rule violation, authentication failed, external service failed), each with a
+ * module-specific {@link
  * io.github.kenercartagena.tps.shared.error.ErrorCode}.
  */
 @NamedInterface("error")

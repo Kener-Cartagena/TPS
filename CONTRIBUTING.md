@@ -27,7 +27,8 @@ reasoning behind it is recorded in
    `main` as the base: change it to `develop` before creating the pull request
    (or later with **Edit** next to its title). Fill in the PR template.
 5. Merge once the checks are green. Required: *Build and test*, *Build
-   Docker image*, *Migration guard* and *API contract* (**Backend CI**), and on
+   Docker image*, *Migration guard*, *API contract* and *Smoke test*
+   (**Backend CI**), and on
    `main` also *Branch policy* (**Branch policy**: only `develop` can be merged
    into `main`). Also review the **Security** workflow (*CodeQL* and
    *Dependency review*).

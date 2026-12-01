@@ -1,14 +1,15 @@
 package io.github.kenercartagena.tps.transactions.domain;
 
-import static io.github.kenercartagena.tps.transactions.domain.TransactionStatus.COMPLETED;
-import static io.github.kenercartagena.tps.transactions.domain.TransactionStatus.CREATED;
-import static io.github.kenercartagena.tps.transactions.domain.TransactionStatus.FAILED;
-import static io.github.kenercartagena.tps.transactions.domain.TransactionStatus.PENDING;
-import static io.github.kenercartagena.tps.transactions.domain.TransactionStatus.PROCESSING;
-import static io.github.kenercartagena.tps.transactions.domain.TransactionStatus.REJECTED;
-import static io.github.kenercartagena.tps.transactions.domain.TransactionStatus.REVERSED;
+import static io.github.kenercartagena.tps.transactions.TransactionStatus.COMPLETED;
+import static io.github.kenercartagena.tps.transactions.TransactionStatus.CREATED;
+import static io.github.kenercartagena.tps.transactions.TransactionStatus.FAILED;
+import static io.github.kenercartagena.tps.transactions.TransactionStatus.PENDING;
+import static io.github.kenercartagena.tps.transactions.TransactionStatus.PROCESSING;
+import static io.github.kenercartagena.tps.transactions.TransactionStatus.REJECTED;
+import static io.github.kenercartagena.tps.transactions.TransactionStatus.REVERSED;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import java.util.EnumSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;

@@ -16,26 +16,27 @@ import org.springframework.test.web.servlet.client.RestTestClient.ResponseSpec;
 
 /**
  * The transactions API as end-to-end tests use it: through HTTP, with real tokens. Builds
- * accounts and request bodies, sends them, and reads the results back.
+ * accounts and request bodies, sends them, and reads the results back. Public: the tests
+ * of the modules above (payments) use it too.
  */
-final class TransactionsApi {
+public final class TransactionsApi {
 
-    static final String DEPOSITS = "/api/v1/deposits";
-    static final String WITHDRAWALS = "/api/v1/withdrawals";
-    static final String TRANSFERS = "/api/v1/transfers";
-    static final String TRANSACTIONS = "/api/v1/transactions";
-    static final String REPLAYED = "Idempotent-Replayed";
+    public static final String DEPOSITS = "/api/v1/deposits";
+    public static final String WITHDRAWALS = "/api/v1/withdrawals";
+    public static final String TRANSFERS = "/api/v1/transfers";
+    public static final String TRANSACTIONS = "/api/v1/transactions";
+    public static final String REPLAYED = "Idempotent-Replayed";
 
     private final RestTestClient client;
 
-    TransactionsApi(RestTestClient client) {
+    public TransactionsApi(RestTestClient client) {
         this.client = client;
     }
 
     // ---- Requests ------------------------------------------------------------------
 
     /** A request that moves money, with its idempotency key. */
-    ResponseSpec post(String token, String path, String key, Map<String, Object> body) {
+    public ResponseSpec post(String token, String path, String key, Map<String, Object> body) {
         return client.post().uri(path)
                 .headers(h -> {
                     h.setBearerAuth(token);
@@ -45,18 +46,18 @@ final class TransactionsApi {
                 .exchange();
     }
 
-    ResponseSpec get(String token, String uri) {
+    public ResponseSpec get(String token, String uri) {
         return client.get().uri(uri).headers(h -> h.setBearerAuth(token)).exchange();
     }
 
     /** The path to reverse (POST) or list the reversals of (GET) a transaction. */
-    static String reversalsOf(UUID transactionId) {
+    public static String reversalsOf(UUID transactionId) {
         return TRANSACTIONS + "/" + transactionId + "/reversals";
     }
 
     // ---- Bodies --------------------------------------------------------------------
 
-    static Map<String, Object> cash(UUID accountId, String amount, String currency,
+    public static Map<String, Object> cash(UUID accountId, String amount, String currency,
             @Nullable String description) {
         Map<String, Object> body = new HashMap<>();
         body.put("accountId", accountId);
@@ -68,8 +69,8 @@ final class TransactionsApi {
         return body;
     }
 
-    static Map<String, Object> transfer(UUID sourceAccountId, UUID destinationAccountId, String amount,
-            String currency, @Nullable String description) {
+    public static Map<String, Object> transfer(UUID sourceAccountId, UUID destinationAccountId,
+            String amount, String currency, @Nullable String description) {
         Map<String, Object> body = new HashMap<>();
         body.put("sourceAccountId", sourceAccountId);
         body.put("destinationAccountId", destinationAccountId);
@@ -81,23 +82,23 @@ final class TransactionsApi {
         return body;
     }
 
-    static Map<String, Object> reversal(String reason) {
+    public static Map<String, Object> reversal(String reason) {
         return Map.of("reason", reason);
     }
 
-    static String newKey() {
+    public static String newKey() {
         return UUID.randomUUID().toString();
     }
 
     // ---- Reading back --------------------------------------------------------------
 
-    TransactionBody transaction(String token, UUID id) {
+    public TransactionBody transaction(String token, UUID id) {
         return get(token, TRANSACTIONS + "/" + id).expectStatus().isOk()
                 .expectBody(TransactionBody.class).returnResult().getResponseBody();
     }
 
     /** The statuses the transaction went through, oldest first. */
-    List<String> lifecycleOf(String token, UUID transactionId) {
+    public List<String> lifecycleOf(String token, UUID transactionId) {
         StatusChangeBody[] history = get(token, TRANSACTIONS + "/" + transactionId + "/status-history")
                 .expectStatus().isOk()
                 .expectBody(StatusChangeBody[].class).returnResult().getResponseBody();
@@ -105,18 +106,23 @@ final class TransactionsApi {
     }
 
     /** Both the ledger balance and the available balance are the expected amount. */
-    void assertBalance(String token, AccountRef account, String expected) {
+    public void assertBalance(String token, AccountRef account, String expected) {
+        assertBalances(token, account, expected, expected);
+    }
+
+    /** The ledger balance, and the available balance (the ledger balance minus holds). */
+    public void assertBalances(String token, AccountRef account, String ledger, String available) {
         get(token, "/api/v1/accounts/" + account.id() + "/balance")
                 .expectStatus().isOk()
                 .expectBody()
-                .jsonPath("$.ledgerBalance").isEqualTo(expected)
-                .jsonPath("$.availableBalance").isEqualTo(expected);
+                .jsonPath("$.ledgerBalance").isEqualTo(ledger)
+                .jsonPath("$.availableBalance").isEqualTo(available);
     }
 
     // ---- Accounts ------------------------------------------------------------------
 
     /** A new, active account of a new holder, with a zero balance. */
-    AccountRef newAccount(String token, String currency) {
+    public AccountRef newAccount(String token, String currency) {
         UUID holderId = client.post().uri("/api/v1/account-holders").headers(h -> h.setBearerAuth(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("holderType", "PERSON", "fullName", "Transactions Test",
@@ -133,7 +139,7 @@ final class TransactionsApi {
                 .expectBody(AccountRef.class).returnResult().getResponseBody();
     }
 
-    void changeStatus(String token, AccountRef account, String status) {
+    public void changeStatus(String token, AccountRef account, String status) {
         client.put().uri("/api/v1/accounts/" + account.id() + "/status").headers(h -> h.setBearerAuth(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("status", status, "reason", "Integration test"))
@@ -143,13 +149,13 @@ final class TransactionsApi {
 
     // ---- Response bodies -----------------------------------------------------------
 
-    record IdBody(UUID id) {
+    public record IdBody(UUID id) {
     }
 
-    record AccountRef(UUID id, String currency) {
+    public record AccountRef(UUID id, String currency) {
     }
 
-    record TransactionBody(UUID id, String type, String status, String amount, String currency,
+    public record TransactionBody(UUID id, String type, String status, String amount, String currency,
             @Nullable UUID sourceAccountId, @Nullable UUID destinationAccountId,
             @Nullable UUID reversedTransactionId, @Nullable String description,
             @Nullable UUID journalEntryId, @Nullable String rejectionCode,
@@ -157,17 +163,17 @@ final class TransactionsApi {
             @Nullable Instant processedAt) {
     }
 
-    record ProblemBody(String code, String detail, @Nullable UUID transactionId) {
+    public record ProblemBody(String code, String detail, @Nullable UUID transactionId) {
 
         /** Asserts the code, and that the rejection was recorded as a transaction. */
-        UUID assertRejectedWith(String expectedCode) {
+        public UUID assertRejectedWith(String expectedCode) {
             assertThat(code).isEqualTo(expectedCode);
             assertThat(transactionId).as("transactionId of the rejection").isNotNull();
             return transactionId;
         }
     }
 
-    record StatusChangeBody(@Nullable String fromStatus, String toStatus, @Nullable String reason,
+    public record StatusChangeBody(@Nullable String fromStatus, String toStatus, @Nullable String reason,
             @Nullable UUID changedBy) {
     }
 }

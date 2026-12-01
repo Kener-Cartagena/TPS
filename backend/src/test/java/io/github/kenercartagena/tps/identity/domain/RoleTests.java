@@ -14,7 +14,8 @@ class RoleTests {
 
     /** Every permission that moves money. */
     private static final List<String> MONEY_MOVEMENTS = List.of(Permissions.DEPOSIT_EXECUTE,
-            Permissions.WITHDRAWAL_EXECUTE, Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE);
+            Permissions.WITHDRAWAL_EXECUTE, Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE,
+            Permissions.PAYMENT_EXECUTE);
 
     @Test
     void systemAdminManagesUsersButHasNoFinancialPermissions() {
@@ -27,7 +28,7 @@ class RoleTests {
         assertThat(Role.OPERATOR.permissions()).containsExactlyInAnyOrder(
                 Permissions.ACCOUNT_READ, Permissions.ACCOUNT_MANAGE, Permissions.TRANSACTION_READ,
                 Permissions.DEPOSIT_EXECUTE, Permissions.WITHDRAWAL_EXECUTE,
-                Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE);
+                Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE, Permissions.PAYMENT_EXECUTE);
     }
 
     @Test

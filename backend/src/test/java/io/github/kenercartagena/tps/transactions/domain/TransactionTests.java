@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.kenercartagena.tps.shared.money.Currency;
 import io.github.kenercartagena.tps.shared.money.Money;
+import io.github.kenercartagena.tps.transactions.IdempotencyKey;
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import java.time.Instant;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -171,6 +173,57 @@ class TransactionTests {
     }
 
     @Test
+    void aPaymentWaitsForItsProviderThenCompletes() {
+        Transaction payment = saved(payment("10.00"));
+        UUID entry = UUID.randomUUID();
+
+        TransactionStatusChange pending = payment.awaitSettlement(ACTOR, NOW);
+        TransactionStatusChange started = payment.start(null, LATER);
+        payment.complete(entry, null, LATER);
+
+        assertThat(pending.getFromStatus()).isEqualTo(TransactionStatus.CREATED);
+        assertThat(pending.getToStatus()).isEqualTo(TransactionStatus.PENDING);
+        assertThat(started.getFromStatus()).isEqualTo(TransactionStatus.PENDING);
+        assertThat(started.getChangedBy()).as("applied by TPS itself, in the background").isNull();
+        assertThat(payment.getStatus()).isEqualTo(TransactionStatus.COMPLETED);
+        assertThat(payment.getJournalEntryId()).isEqualTo(entry);
+    }
+
+    @Test
+    void aPendingPaymentCanBeDeclinedOrFailAndMovesNoMoney() {
+        Transaction declined = saved(payment("10.00"));
+        declined.awaitSettlement(ACTOR, NOW);
+        Transaction failed = saved(payment("10.00"));
+        failed.awaitSettlement(ACTOR, NOW);
+
+        declined.reject("PAYMENT_DECLINED", "The provider declined the payment.", null, LATER);
+        TransactionStatusChange failure = failed.fail("PAYMENT_PROVIDER_FAILED", "Not supported.", null, LATER);
+
+        assertThat(declined.getStatus()).isEqualTo(TransactionStatus.REJECTED);
+        assertThat(failed.getStatus()).isEqualTo(TransactionStatus.FAILED);
+        assertThat(failure.getReason()).isEqualTo("PAYMENT_PROVIDER_FAILED");
+        assertThat(failed.getRejectionCode()).isEqualTo("PAYMENT_PROVIDER_FAILED");
+        assertThat(failed.getRejectionDetail()).isEqualTo("Not supported.");
+        assertThat(failed.getProcessedAt()).isEqualTo(LATER);
+        assertThat(failed.getJournalEntryId()).isNull();
+    }
+
+    @Test
+    void onlyAPaymentWaitsOrFailsAndAPaymentIsNeverReversed() {
+        Transaction withdrawal = saved(withdrawal("10.00"));
+        Transaction payment = saved(payment("10.00"));
+        payment.awaitSettlement(ACTOR, NOW);
+        payment.start(null, NOW);
+        payment.complete(UUID.randomUUID(), null, NOW);
+
+        assertThatThrownBy(() -> withdrawal.awaitSettlement(ACTOR, NOW))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("WITHDRAWAL cannot change from CREATED to PENDING");
+        assertThatThrownBy(() -> payment.markReversed(ACTOR, LATER))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
     void aLongRejectionDetailIsShortenedToFitItsColumn() {
         Transaction deposit = saved(deposit("10.00"));
         deposit.start(ACTOR, NOW);
@@ -189,6 +242,11 @@ class TransactionTests {
 
     private static Transaction withdrawal(String amount) {
         return Transaction.create(TransactionType.WITHDRAWAL, hnl(amount), ACCOUNT, null, null, null,
+                key(), fingerprint(), ACTOR, NOW);
+    }
+
+    private static Transaction payment(String amount) {
+        return Transaction.create(TransactionType.PAYMENT, hnl(amount), ACCOUNT, null, null, null,
                 key(), fingerprint(), ACTOR, NOW);
     }
 

@@ -2,11 +2,11 @@ package io.github.kenercartagena.tps.transactions.web;
 
 import io.github.kenercartagena.tps.identity.Permissions;
 import io.github.kenercartagena.tps.shared.web.ApiPaths;
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import io.github.kenercartagena.tps.transactions.application.TransactionFilter;
 import io.github.kenercartagena.tps.transactions.application.TransactionQueries;
 import io.github.kenercartagena.tps.transactions.application.TransactionStatusChangeView;
 import io.github.kenercartagena.tps.transactions.application.TransactionView;
-import io.github.kenercartagena.tps.transactions.domain.TransactionStatus;
 import io.github.kenercartagena.tps.transactions.domain.TransactionType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;

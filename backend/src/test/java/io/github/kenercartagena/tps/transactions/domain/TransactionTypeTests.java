@@ -2,12 +2,14 @@ package io.github.kenercartagena.tps.transactions.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 /**
- * Which accounts each type uses, pinned exactly: the same rule as the database constraint
- * {@code ck_transactions_accounts} (migration {@code V7}).
+ * Which accounts and statuses each type uses, pinned exactly: the same rules as the
+ * database constraints {@code ck_transactions_accounts} and
+ * {@code ck_transactions_payment_statuses} (migrations {@code V7} and {@code V8}).
  */
 class TransactionTypeTests {
 
@@ -36,6 +38,25 @@ class TransactionTypeTests {
         assertThat(TransactionType.TRANSFER.acceptsAccounts(A, A)).isFalse();
         assertThat(TransactionType.TRANSFER.acceptsAccounts(A, null)).isFalse();
         assertThat(TransactionType.TRANSFER.acceptsAccounts(null, B)).isFalse();
+    }
+
+    @Test
+    void aPaymentOnlyHasASourceItsBeneficiaryIsOutsideTps() {
+        assertThat(TransactionType.PAYMENT.acceptsAccounts(A, null)).isTrue();
+        assertThat(TransactionType.PAYMENT.acceptsAccounts(null, A)).isFalse();
+        assertThat(TransactionType.PAYMENT.acceptsAccounts(A, B)).isFalse();
+    }
+
+    @Test
+    void onlyAPaymentSettlesLaterAndNoPaymentIsReversible() {
+        for (TransactionType type : TransactionType.values()) {
+            boolean payment = type == TransactionType.PAYMENT;
+            assertThat(type.settlesLater()).as("%s settles later", type).isEqualTo(payment);
+            assertThat(type.uses(TransactionStatus.PENDING)).as("%s can be PENDING", type).isEqualTo(payment);
+            assertThat(type.uses(TransactionStatus.FAILED)).as("%s can be FAILED", type).isEqualTo(payment);
+        }
+        assertThat(TransactionType.PAYMENT.isReversible()).isFalse();
+        assertThat(TransactionType.PAYMENT.uses(TransactionStatus.REVERSED)).isFalse();
     }
 
     /** The accounts of any original, swapped. */
