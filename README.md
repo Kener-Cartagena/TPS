@@ -7,15 +7,17 @@ A backend platform for processing financial transactions — accounts, a
 double-entry ledger, internal transfers, payments through simulated providers,
 reversals, and reconciliation — built with **Java 25** and **Spring Boot 4**.
 
-> **Status: Phase 5 — internal transfers and reversals.** Deposits, withdrawals and
-> transfers between accounts move money through a transaction engine with a
+> **Status: Phase 6 — payments through a simulated provider.** Deposits,
+> withdrawals, transfers and payments move money through a transaction engine with a
 > controlled lifecycle, idempotent retries (`Idempotency-Key`: a retry never moves
 > money twice), account status and funds rules, and a fixed lock order that stays
-> correct under concurrency. A completed operation is corrected by a reversal — a
-> new transaction that moves the money back, at most once — never by changing or
-> deleting history. Every movement is a balanced, immutable entry in a double-entry
-> ledger, enforced by the application and by PostgreSQL itself. Payments through
-> simulated providers come in Phase 6. See the [roadmap](#roadmap).
+> correct under concurrency. Payments go to a provider over HTTP, never inside a
+> database transaction: their money is held while the provider decides, and a
+> timeout or provider error never releases it — TPS asks again, with backoff, until
+> it gets a final answer. A completed operation is corrected by a reversal, never by
+> changing or deleting history, and every movement is a balanced, immutable entry in
+> a double-entry ledger, enforced by the application and by PostgreSQL itself.
+> Reconciliation with the provider comes in Phase 7. See the [roadmap](#roadmap).
 >
 > TPS is a portfolio project. It uses simulated financial providers and is not
 > certified or intended to process real customer funds.
@@ -47,11 +49,14 @@ fails the build if a module uses another module's internals.
 | `identity` | Users, login (JWT), roles and permissions, account lockout — see [docs/security.md](docs/security.md) |
 | `ledger` | General ledger: double-entry journal entries, balances, running balances, verification — see [docs/ledger.md](docs/ledger.md) |
 | `accounts` | Account holders (DNI, RTN, passport), customer accounts with check-digit numbers, status and its history |
-| `transactions` | Transaction engine: deposits, withdrawals, transfers and reversals, idempotency keys, lifecycle and status history — see [docs/transactions.md](docs/transactions.md) |
+| `transactions` | Transaction engine: deposits, withdrawals, transfers, reversals and the money of payments, idempotency keys, lifecycle and status history — see [docs/transactions.md](docs/transactions.md) |
+| `payments` | Payments to beneficiaries outside TPS: the provider port and its HTTP adapter, attempts, retries with backoff, background worker — see [docs/payments.md](docs/payments.md) |
+| `simulator` | A simulated payment provider (`/simulator/v1`), with its own API key and scenarios chosen by the beneficiary account; depends on no module |
 
-Dependencies only go one way: `transactions → accounts → ledger → shared`, and
-every business module uses `identity` only for its permission names. Business
-modules (payments, reconciliation, ...) are added phase by phase.
+Dependencies only go one way: `payments → transactions → accounts → ledger →
+shared`, and every business module uses `identity` only for its permission names.
+The simulator is a stand-in for a system outside TPS: nothing depends on it, and it
+depends on nothing. Business modules (reconciliation, ...) are added phase by phase.
 Architectural decisions are documented as ADRs in [docs/adr](docs/adr/README.md),
 and the REST rules in [docs/api-conventions.md](docs/api-conventions.md).
 
@@ -134,7 +139,8 @@ accounts, create an `OPERATOR` (and an `AUDITOR` to read the ledger) with
 `POST /api/v1/users`, log in as that user, then follow the examples in
 [docs/ledger.md](docs/ledger.md#example-open-an-account-as-an-operator); to move
 money, [docs/transactions.md](docs/transactions.md#example-a-deposit-and-its-retry-as-an-operator)
-(and [a transfer and its reversal](docs/transactions.md#example-a-transfer-and-its-reversal)).
+(and [a transfer and its reversal](docs/transactions.md#example-a-transfer-and-its-reversal),
+or [a payment whose answer arrives too late](docs/payments.md#example-a-payment-whose-answer-arrives-too-late-as-an-operator)).
 
 ### Run everything in containers
 
@@ -171,9 +177,11 @@ Environment variables for deployments (`prod` profile):
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Yes | Database connection (Spring Boot standard) |
 | `TPS_SECURITY_JWT_SECRET` | Yes | Token signing key, Base64, at least 32 bytes (`openssl rand -base64 32`) |
 | `TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME`, `TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD` | First start only | Creates the first administrator when the database has no users |
+| `TPS_PAYMENTS_PROVIDER_API_KEY`, `TPS_SIMULATOR_API_KEY` | Yes | The key TPS presents to the payment provider, and the key the simulated provider expects (the same value) |
 
 The application refuses to start if a required value is missing. All security
-settings: [docs/security.md](docs/security.md#configuration).
+settings: [docs/security.md](docs/security.md#configuration); payment settings:
+[docs/payments.md](docs/payments.md#configuration).
 
 ## API conventions
 
@@ -237,7 +245,7 @@ dependencies, GitHub Actions and Docker base images.
 | 3 | Accounts and financial ledger | ✅ Done |
 | 4 | Transaction processing engine | ✅ Done |
 | 5 | Internal transfers and reversals | ✅ Done |
-| 6 | Payment processing and simulated integrations | Planned |
+| 6 | Payment processing and simulated integrations | ✅ Done |
 | 7 | Reconciliation and operational reliability | Planned |
 | 8 | Advanced testing and security hardening | Planned |
 | 9 | Deployment and portfolio presentation | Planned |

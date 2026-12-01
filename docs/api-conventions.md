@@ -48,6 +48,7 @@ security model, the permission matrix and the configuration are in
 | `409 Conflict` | Conflicts with the current state: duplicate, concurrent modification | module code, e.g. `USERNAME_ALREADY_EXISTS`; `CONCURRENT_MODIFICATION` when another request changed the resource at the same time, or held it too long (nothing was saved: read it again and retry) |
 | `422 Unprocessable Content` | Valid request that breaks a business rule | module code, e.g. `INSUFFICIENT_FUNDS` |
 | `500 Internal Server Error` | Unexpected failure | `INTERNAL_ERROR` |
+| `502 Bad Gateway` | A service outside TPS (a payment provider) failed or refused the operation | module code, e.g. `PAYMENT_PROVIDER_FAILED` |
 
 ## Request and response bodies
 
@@ -146,6 +147,7 @@ categories from `shared.error`, with a module-specific `ErrorCode`:
 | `ConflictException` | `409` |
 | `BusinessRuleViolationException` | `422` |
 | `AuthenticationFailedException` | `401` |
+| `ExternalServiceException` | `502` |
 
 
 ```java
