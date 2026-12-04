@@ -47,6 +47,17 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+# ---- Web server ------------------------------------------------------------------
+server:
+  # Behind a reverse proxy (e.g. a hosting platform's, which terminates HTTPS), every
+  # request seems to come from the proxy, over http. `native` makes Tomcat take the
+  # client's address and scheme from the X-Forwarded-* headers, ONLY when the request
+  # comes from a trusted proxy (server.tomcat.remoteip.internal-proxies; by default
+  # private and loopback addresses). Off by default, so a client reaching TPS directly
+  # cannot choose its own address (it would dodge the login rate limit). A deployment
+  # behind a proxy sets SERVER_FORWARD_HEADERS_STRATEGY=native (ADR 0013).
+  forward-headers-strategy: none
+
 # ---- Operations (Spring Boot Actuator) ----------------------------------------
 management:
   endpoints:
@@ -75,6 +86,8 @@ management:
 springdoc:
   # Document only the public REST API, not actuator or framework endpoints.
   paths-to-match: /api/**
+  # Every TPS response is JSON (errors: application/problem+json, see OpenApiConfiguration).
+  default-produces-media-type: application/json
   # Public in every profile on purpose (portfolio demo, ADR 0004 and ADR 0005):
   # the documentation contains no data, and every operation still needs a token.
   api-docs:
@@ -105,7 +118,7 @@ tps:
       lockout: 15m
       # Logins accepted from one client address (IP), successful or not, per period;
       # more get 429 RATE_LIMITED. Behind a reverse proxy, the address is the proxy's
-      # unless forwarded headers are trusted (to be configured with the deployment).
+      # unless forwarded headers are trusted (server.forward-headers-strategy above).
       rate-limit:
         attempts: 20
         period: 1m

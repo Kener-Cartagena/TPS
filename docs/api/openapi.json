@@ -1,5 +1,57 @@
 {
   "components" : {
+    "responses" : {
+      "BadRequest" : {
+        "content" : {
+          "application/problem+json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "The request is invalid: VALIDATION_FAILED (with one entry per invalid field in `errors`) or MALFORMED_REQUEST."
+      },
+      "Error" : {
+        "content" : {
+          "application/problem+json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "Any other error, as Problem Details. The codes of this operation are listed in its description; common ones are 409 CONCURRENT_MODIFICATION (retry), 429 RATE_LIMITED and 503 SERVICE_UNAVAILABLE (nothing was saved, retry later)."
+      },
+      "Forbidden" : {
+        "content" : {
+          "application/problem+json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "The user's role does not have the permission this operation requires: ACCESS_DENIED."
+      },
+      "NotFound" : {
+        "content" : {
+          "application/problem+json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "Nothing with that id: <RESOURCE>_NOT_FOUND, e.g. ACCOUNT_NOT_FOUND."
+      },
+      "Unauthorized" : {
+        "content" : {
+          "application/problem+json" : {
+            "schema" : {
+              "$ref" : "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description" : "No valid access token: AUTHENTICATION_REQUIRED."
+      }
+    },
     "schemas" : {
       "AccountBalanceView" : {
         "properties" : {
@@ -632,11 +684,13 @@
       "LoginRequest" : {
         "properties" : {
           "password" : {
+            "example" : "your-password",
             "maxLength" : 128,
             "minLength" : 0,
             "type" : "string"
           },
           "username" : {
+            "example" : "operator.demo",
             "maxLength" : 50,
             "minLength" : 0,
             "type" : "string"
@@ -1010,6 +1064,66 @@
           },
           "updatedAt" : {
             "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Problem" : {
+        "additionalProperties" : true,
+        "description" : "An error, as RFC 9457 Problem Details. Clients branch on `code`, never on `detail`. Some errors add members, e.g. `transactionId` when an operation is rejected, or `providerCode` when a payment is declined.",
+        "properties" : {
+          "code" : {
+            "description" : "Stable, machine-readable error code",
+            "example" : "INSUFFICIENT_FUNDS",
+            "type" : "string"
+          },
+          "detail" : {
+            "example" : "The account does not have enough available funds.",
+            "type" : "string"
+          },
+          "errors" : {
+            "description" : "Only for VALIDATION_FAILED: one entry per invalid field or parameter",
+            "items" : {
+              "properties" : {
+                "field" : {
+                  "example" : "amount",
+                  "type" : "string"
+                },
+                "message" : {
+                  "example" : "must be greater than 0",
+                  "type" : "string"
+                }
+              },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "instance" : {
+            "example" : "/api/v1/transfers",
+            "type" : "string"
+          },
+          "requestId" : {
+            "description" : "Same as the X-Request-Id response header; quote it when reporting a problem",
+            "example" : "3f2a9c1e-6b1d-4a57-9f1e-2a4c8d0b7e11",
+            "type" : "string"
+          },
+          "status" : {
+            "example" : 422,
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "timestamp" : {
+            "example" : "2026-11-23T18:04:12.345Z",
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "title" : {
+            "example" : "Unprocessable Content",
+            "type" : "string"
+          },
+          "type" : {
+            "example" : "about:blank",
             "type" : "string"
           }
         },
@@ -1409,13 +1523,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelAccountHolderView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List account holders",
@@ -1435,15 +1561,27 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountHolderView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The holder, registered; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Register an account holder",
@@ -1466,13 +1604,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountHolderView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get an account holder",
@@ -1532,13 +1685,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelAccountView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List accounts",
@@ -1558,15 +1723,27 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The account, opened; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Open an account",
@@ -1589,13 +1766,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get an account",
@@ -1618,13 +1810,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountBalanceView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get the balance of an account",
@@ -1668,13 +1875,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelAccountEntryView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List the movements of an account",
@@ -1707,13 +1929,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/AccountView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Change the status of an account",
@@ -1757,13 +1994,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelAccountStatusChangeView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List the status history of an account",
@@ -1848,13 +2100,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelAuditEventView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Search the audit trail",
@@ -1878,13 +2142,19 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TokenResponse"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "security" : [ ],
@@ -1917,15 +2187,27 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The transaction, COMPLETED; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Deposit cash into an account",
@@ -1961,13 +2243,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelLedgerAccountView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List ledger accounts",
@@ -1990,13 +2284,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/LedgerAccountView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get a ledger account",
@@ -2040,13 +2349,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelLedgerPostingView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List the postings of a ledger account",
@@ -2069,13 +2393,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/JournalEntryView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get a journal entry",
@@ -2089,13 +2428,22 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/LedgerVerificationReport"
                 }
               }
             },
             "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Verify the ledger",
@@ -2147,13 +2495,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelPaymentView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List payments",
@@ -2183,15 +2543,37 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PaymentView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The provider paid: the payment, COMPLETED."
+          },
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PaymentView"
+                }
+              }
+            },
+            "description" : "Pending at the provider: the payment, PENDING, with its amount on hold; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Pay a beneficiary outside TPS",
@@ -2214,13 +2596,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PaymentView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get a payment",
@@ -2243,7 +2640,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "items" : {
                     "$ref" : "#/components/schemas/PaymentAttemptView"
@@ -2253,6 +2650,21 @@
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List the calls made to the provider for a payment",
@@ -2297,13 +2709,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelItemView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List discrepancies (the unmatched report)",
@@ -2326,13 +2750,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ItemView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get the result of a payment reference",
@@ -2365,13 +2804,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/ItemView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Resolve a discrepancy",
@@ -2423,13 +2877,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelRunView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List reconciliation runs",
@@ -2449,15 +2915,27 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/RunView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The finished run; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Reconcile the payments of a day",
@@ -2480,13 +2958,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/RunView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get a reconciliation run",
@@ -2546,13 +3039,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelItemView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List the results of a run",
@@ -2596,13 +3104,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelStatementLineView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get the statement a run read",
@@ -2662,13 +3185,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelTransactionView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List transactions",
@@ -2691,13 +3226,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get a transaction",
@@ -2720,7 +3270,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "items" : {
                     "$ref" : "#/components/schemas/TransactionView"
@@ -2730,6 +3280,21 @@
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List the reversals of a transaction",
@@ -2767,15 +3332,30 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The reversal transaction, COMPLETED; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Reverse a transaction",
@@ -2798,7 +3378,7 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "items" : {
                     "$ref" : "#/components/schemas/TransactionStatusChangeView"
@@ -2808,6 +3388,21 @@
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get the status history of a transaction",
@@ -2839,15 +3434,27 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The transaction, COMPLETED; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Transfer money between two accounts",
@@ -2883,13 +3490,25 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/PagedModelUserView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "List users",
@@ -2909,15 +3528,27 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The user, created; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Create a user",
@@ -2930,13 +3561,19 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get my profile",
@@ -2958,8 +3595,17 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
-            "description" : "OK"
+          "204" : {
+            "description" : "Changed; nothing is returned."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Change my password",
@@ -2982,13 +3628,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Get a user",
@@ -3021,13 +3682,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Change a user's role",
@@ -3060,13 +3736,28 @@
         "responses" : {
           "200" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/UserView"
                 }
               }
             },
             "description" : "OK"
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "404" : {
+            "$ref" : "#/components/responses/NotFound"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Activate or disable a user",
@@ -3098,15 +3789,27 @@
           "required" : true
         },
         "responses" : {
-          "200" : {
+          "201" : {
             "content" : {
-              "*/*" : {
+              "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TransactionView"
                 }
               }
             },
-            "description" : "OK"
+            "description" : "The transaction, COMPLETED; Location points to it."
+          },
+          "400" : {
+            "$ref" : "#/components/responses/BadRequest"
+          },
+          "401" : {
+            "$ref" : "#/components/responses/Unauthorized"
+          },
+          "403" : {
+            "$ref" : "#/components/responses/Forbidden"
+          },
+          "default" : {
+            "$ref" : "#/components/responses/Error"
           }
         },
         "summary" : "Withdraw cash from an account",
@@ -3116,5 +3819,33 @@
   },
   "security" : [ {
     "bearerAuth" : [ ]
+  } ],
+  "tags" : [ {
+    "description" : "Log in: exchange a username and password for an access token.",
+    "name" : "Authentication"
+  }, {
+    "description" : "Staff users of TPS and their roles (ADMIN, OPERATOR, AUDITOR).",
+    "name" : "Users"
+  }, {
+    "description" : "The customers who own accounts.",
+    "name" : "Account holders"
+  }, {
+    "description" : "Customer accounts: opening, status, balance and entries. The balance is always derived from the ledger.",
+    "name" : "Accounts"
+  }, {
+    "description" : "Operations that move money (deposits, withdrawals, transfers, reversals) and their history. Every operation needs an Idempotency-Key.",
+    "name" : "Transactions"
+  }, {
+    "description" : "Payments to beneficiaries outside TPS through a (simulated) payment provider, with holds, retries and their attempts.",
+    "name" : "Payments"
+  }, {
+    "description" : "The double-entry ledger behind every balance, and its verification. Auditors only.",
+    "name" : "Ledger"
+  }, {
+    "description" : "Comparing TPS payments with the provider's daily statements, and resolving the differences.",
+    "name" : "Reconciliation"
+  }, {
+    "description" : "Who did what and when: the append-only audit trail. Auditors only.",
+    "name" : "Audit"
   } ]
 }

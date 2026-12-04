@@ -241,6 +241,7 @@ A `401` carries the RFC 6750 header `WWW-Authenticate: Bearer`, or
 | `tps.security.login.rate-limit.attempts` | `TPS_SECURITY_LOGIN_RATELIMIT_ATTEMPTS` | `20` |
 | `tps.security.login.rate-limit.period` | `TPS_SECURITY_LOGIN_RATELIMIT_PERIOD` | `1m` |
 | `tps.api.max-request-body` | `TPS_API_MAXREQUESTBODY` | `64KB` |
+| `server.forward-headers-strategy` | `SERVER_FORWARD_HEADERS_STRATEGY` | `none`; `native` behind a trusted proxy ([configuration.md](configuration.md#behind-a-reverse-proxy)) |
 | `tps.security.bootstrap.admin.username` | `TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME` | none |
 | `tps.security.bootstrap.admin.password` | `TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD` | none |
 
@@ -257,10 +258,10 @@ oversights:
   their current access until the token expires (at most 30 minutes).
 - **No refresh tokens.** Users log in again when the token expires. To be designed
   with the dashboard (Phase 10).
-- **The login rate limit counts the address of the TCP connection.** Behind a reverse
-  proxy or load balancer, that is the proxy's address, shared by every client: trusting
-  `X-Forwarded-For` (only from the known proxy) comes with the deployment (Phase 9). The
-  count is also per instance and kept in memory; several instances need a shared store.
+- **The login rate limit is per instance, in memory.** Several instances would need a
+  shared store. Behind a reverse proxy it counts each client only when the proxy is
+  trusted (`SERVER_FORWARD_HEADERS_STRATEGY=native`, [configuration.md](configuration.md#behind-a-reverse-proxy));
+  otherwise every client shares the proxy's address.
 - **Only login is rate limited.** Other operations need a valid token, and are limited
   by the lockout and the token's lifetime, not by a request rate.
 - **The audit trail is never archived.** It grows without limit; moving old events

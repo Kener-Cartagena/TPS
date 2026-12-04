@@ -136,6 +136,24 @@ class EndpointExposureTests {
      * reaches it: path variables get a value of the right shape (a date where the name
      * says so, a UUID otherwise), so the request is not refused for its URI.
      */
+    /**
+     * Unless a deployment trusts its proxy ({@link ForwardedHeadersTests}), the
+     * {@code X-Forwarded-*} headers a client sends change nothing: it cannot pick the
+     * address or the host TPS believes it called from.
+     */
+    @Test
+    void forwardedHeadersFromClientsAreIgnoredByDefault() {
+        String body = client.get().uri("/v3/api-docs")
+                .header("X-Forwarded-Proto", "https")
+                .header("X-Forwarded-Host", "attacker.example")
+                .header("X-Forwarded-For", "203.0.113.66")
+                .exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class).returnResult().getResponseBody();
+
+        assertThat(body).contains("\"url\":\"http://localhost:").doesNotContain("attacker.example");
+    }
+
     private TreeMap<String, String> operations() {
         TreeMap<String, String> operations = new TreeMap<>();
         for (RequestMappingInfo info : mappings.getHandlerMethods().keySet()) {

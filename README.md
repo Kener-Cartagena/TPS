@@ -1,285 +1,184 @@
 # Transaction Processing System (TPS)
 
-[![Backend CI](https://github.com/Kener-Cartagena/TPS/actions/workflows/backend-ci.yml/badge.svg?branch=develop)](https://github.com/Kener-Cartagena/TPS/actions/workflows/backend-ci.yml)
-[![Security](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml/badge.svg?branch=develop)](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml)
+[![Backend CI](https://github.com/Kener-Cartagena/TPS/actions/workflows/backend-ci.yml/badge.svg?branch=main)](https://github.com/Kener-Cartagena/TPS/actions/workflows/backend-ci.yml)
+[![Security](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml)
+[![Release](https://img.shields.io/github/v/release/Kener-Cartagena/TPS)](https://github.com/Kener-Cartagena/TPS/releases)
+[![Demo](https://img.shields.io/badge/demo-live-brightgreen)](https://tps-demo.onrender.com/swagger-ui.html)
 
-A backend platform for processing financial transactions — accounts, a
-double-entry ledger, internal transfers, payments through simulated providers,
-reversals, and reconciliation — built with **Java 25** and **Spring Boot 4**.
+A backend for processing financial transactions: customer accounts on a **double-entry
+ledger**, deposits, withdrawals, transfers and reversals with **idempotent retries**,
+payments through an external provider that **never pays twice or loses money** when the
+provider times out, and **daily reconciliation** with the provider's statement. Built
+with **Java 25**, **Spring Boot 4** and **PostgreSQL 18**, tested against a real
+database, and delivered by a CI/CD pipeline to a public demo.
 
-> **Status: Phase 8 — advanced testing and security hardening.** Deposits,
-> withdrawals, transfers and payments move money through a transaction engine with a
-> controlled lifecycle, idempotent retries (`Idempotency-Key`: a retry never moves
-> money twice), account status and funds rules, and a fixed lock order that stays
-> correct under concurrency. Payments go to a provider over HTTP, never inside a
-> database transaction: their money is held while the provider decides, and a
-> timeout or provider error never releases it — TPS asks again, with backoff, until
-> it gets a final answer. Every day TPS reconciles its payments with the provider's
-> statement: it settles the payments whose answer was lost, and reports every
-> difference (missing, duplicated, another amount, a contradicting status) for a
-> person to resolve. Logins, denied access and administrative changes are kept in an
-> append-only audit trail. A completed operation is corrected by a reversal, never by
-> changing or deleting history, and every movement is a balanced, immutable entry in
-> a double-entry ledger, enforced by the application and by PostgreSQL itself. Beyond
-> the cases written by hand, property-based and model-based tests check these rules
-> against thousands of random operations, failures are injected in the middle of
-> operations, the database is cut off and brought back, and the API is attacked by
-> tests and by OWASP ZAP; see [docs/testing.md](docs/testing.md). See the
-> [roadmap](#roadmap).
->
-> TPS is a portfolio project. It uses simulated financial providers and is not
-> certified or intended to process real customer funds.
+> TPS is a portfolio project. It uses a simulated payment provider and is not certified
+> or intended to process real customer funds.
+
+## Try it
+
+**Live demo:** <https://tps-demo.onrender.com/swagger-ui.html> (it sleeps when idle: the
+first request may take about a minute and a half).
+
+| User | Password | Can |
+|---|---|---|
+| `operator.demo` | `operator-demo-password` | open accounts, move money, pay, reverse, reconcile |
+| `auditor.demo` | `auditor-demo-password` | read the ledger, verify it, read the audit trail |
+
+In Swagger UI: `POST /api/v1/auth/tokens` → *Try it out* → log in → copy `accessToken`
+→ **Authorize** → paste it. The [demo guide](docs/demo.md) walks through eight
+scenarios (idempotent retries, a refused transfer, a reversal, a payment whose answer is
+lost and settled by reconciliation...), with real requests and responses, and
+[`scripts/demo.sh`](scripts/demo.sh) runs them all.
+
+## What is worth looking at
+
+| | How | Proof |
+|---|---|---|
+| **The books always balance** | Every movement is a double-entry journal entry. Debits = credits and non-negative balances are enforced in Java *and* by PostgreSQL (deferred constraint trigger, `CHECK`s); entries can never be updated or deleted | [`JournalEntryPropertyTests`](backend/src/test/java/io/github/kenercartagena/tps/ledger/domain/JournalEntryPropertyTests.java), [`LedgerDatabaseConstraintsTests`](backend/src/test/java/io/github/kenercartagena/tps/ledger/LedgerDatabaseConstraintsTests.java), [ADR 0006](docs/adr/0006-double-entry-ledger.md) |
+| **A retry never moves money twice** | Required `Idempotency-Key`, unique per user in the database, with a SHA-256 fingerprint of the request: same key and request → the first result again; same key, other request → `422` | [`RequestFingerprintPropertyTests`](backend/src/test/java/io/github/kenercartagena/tps/transactions/domain/RequestFingerprintPropertyTests.java), [ADR 0007](docs/adr/0007-transaction-engine-and-idempotency.md) |
+| **Correct under concurrency** | One fixed lock order (accounts `FOR SHARE`, then ledger accounts `FOR UPDATE`, by id): concurrent withdrawals never overdraw, opposite transfers never deadlock, a transaction is reversed once | [`TransactionConcurrencyTests`](backend/src/test/java/io/github/kenercartagena/tps/transactions/TransactionConcurrencyTests.java), [`PaymentConcurrencyTests`](backend/src/test/java/io/github/kenercartagena/tps/payments/PaymentConcurrencyTests.java) |
+| **An unreliable provider** | The provider is never called inside a database transaction; the amount is held while it decides; a timeout never releases money; retries with backoff and jitter, the same reference every time | [payments.md](docs/payments.md), [ADR 0009](docs/adr/0009-payments-and-provider-integration.md) |
+| **Reconciliation** | The provider's daily statement settles payments whose answer was lost, and every difference (missing, duplicated, another amount or status) is kept open for a person | [reconciliation.md](docs/reconciliation.md), [ADR 0010](docs/adr/0010-reconciliation-with-provider-statements.md) |
+| **Tested beyond examples** | Property-based tests over thousands of generated inputs, a model-based test of random sequences of operations through the API, injected failures, a database cut off and brought back, hostile input; 90 % line coverage gate | [`RandomOperationsTests`](backend/src/test/java/io/github/kenercartagena/tps/RandomOperationsTests.java), [`FailureAndRecoveryTests`](backend/src/test/java/io/github/kenercartagena/tps/FailureAndRecoveryTests.java), [testing.md](docs/testing.md) |
+| **Modular monolith** | Nine modules with declared dependencies; using another module's internals fails the build | [`ModularityTests`](backend/src/test/java/io/github/kenercartagena/tps/ModularityTests.java), [architecture.md](docs/architecture.md) |
+| **Delivered, not just built** | Every pull request runs the production image through the demo scenarios; a tag publishes a scanned, attested image and deploys it; a rollback is one form | [ci-cd.md](docs/ci-cd.md), [ADR 0013](docs/adr/0013-deployment-and-continuous-delivery.md) |
 
 ## Tech stack
 
 | Area | Technology |
 |---|---|
-| Language | Java 25 |
-| Framework | Spring Boot 4 (Spring Web MVC, Spring Data JPA, Bean Validation, Actuator) |
-| Security | Spring Security 7: stateless JWT (OAuth 2.0 resource server), method security, bcrypt |
-| Architecture | Spring Modulith (module boundaries verified in tests) |
-| API docs | OpenAPI 3 with springdoc-openapi (Swagger UI) |
-| Database | PostgreSQL 18, Flyway migrations |
-| Testing | JUnit 6, Spring Boot Test, Spring Security Test, Testcontainers, jqwik (property-based), JaCoCo (coverage gate), PIT (mutation testing), k6 (performance) |
-| Build | Maven (wrapper included) |
-| Infrastructure | Docker, Docker Compose, GitHub Actions, CodeQL, Trivy, OWASP ZAP, Dependabot |
+| Language and framework | Java 25, Spring Boot 4 (Web MVC, Data JPA, Validation, Actuator) |
+| Security | Spring Security 7: stateless JWT (OAuth 2.0 resource server), method security, bcrypt, login rate limiting |
+| Architecture | Modular monolith with Spring Modulith (boundaries verified in tests) |
+| Database | PostgreSQL 18, Flyway migrations, Hibernate (validate only) |
+| API | REST, RFC 9457 Problem Details, OpenAPI 3 with springdoc (Swagger UI) |
+| Testing | JUnit 6, Testcontainers, jqwik (property-based), JaCoCo (coverage gate), PIT (mutation), k6 (performance), OWASP ZAP |
+| Delivery | Docker (layered image, Java AOT cache), GitHub Actions, GitHub Container Registry, Render, Neon |
+| Supply chain | CodeQL, Trivy, Dependabot, dependency review, build provenance attestations |
 
 ## Architecture
 
-TPS is a **modular monolith**: a single Spring Boot application divided into
-business modules with enforced boundaries. Each module is a direct sub-package
-of `io.github.kenercartagena.tps`; [Spring Modulith](https://spring.io/projects/spring-modulith)
-fails the build if a module uses another module's internals.
+```mermaid
+flowchart LR
+    client["Operator, auditor,<br/>administrator"] -->|HTTPS + JWT| api
+    subgraph tps["TPS — one Spring Boot application"]
+        api["REST API"] --> modules["reconciliation → payments → transactions<br/>→ accounts → ledger<br/>+ identity, audit, shared"]
+    end
+    modules -->|JDBC| db[("PostgreSQL 18")]
+    modules -->|HTTP| provider["Payment provider<br/>(simulated)"]
+```
 
-| Module | Responsibility |
+Business modules call each other in one direction only, and each owns its tables. The
+diagrams of the context, the deployment, the modules and the pipeline are in
+[architecture.md](docs/architecture.md); the database in [database.md](docs/database.md);
+each financial operation step by step in its own document (below).
+
+## Run it
+
+### The published image (only Docker needed)
+
+```bash
+git clone https://github.com/Kener-Cartagena/TPS.git && cd TPS
+export TPS_BACKEND_IMAGE=ghcr.io/kener-cartagena/tps-backend:latest
+docker compose --profile app pull backend          # download the released image
+docker compose --profile app up --no-build --wait  # PostgreSQL + that image
+bash scripts/demo.sh      # optional: the demo scenarios (needs curl and jq)
+```
+
+It starts PostgreSQL and the released image with the `prod` profile on
+<http://localhost:8080> ([Swagger UI](http://localhost:8080/swagger-ui.html)), with
+throwaway local settings. The local administrator is `admin` /
+`admin-local-password`; `scripts/demo.sh` creates the two demo users.
+
+### From the source code (Java 25 and Docker)
+
+```bash
+cp .env.example .env          # optional: local settings
+docker compose up -d          # PostgreSQL only
+cd backend && ./mvnw spring-boot:run      # dev profile; mvnw.cmd on Windows
+```
+
+Flyway creates the schema on startup. `docker compose --profile app up --build` builds
+and runs the image instead.
+
+### The tests
+
+```bash
+cd backend && ./mvnw verify
+```
+
+About three minutes; Docker must be running (Testcontainers starts PostgreSQL). It fails
+if line coverage drops under 90 % or branch coverage under 80 %. The slower suites
+(mutation testing, performance baseline, security scan): [testing.md](docs/testing.md#how-to-run-each-suite).
+
+### Your own deployment
+
+The demo runs on free plans (Render and Neon), deployed by GitHub Actions. To set up the
+same: [deployment.md](docs/deployment.md); every setting: [configuration.md](docs/configuration.md).
+
+## API at a glance
+
+All endpoints are under `/api/v1`, authenticated with `Authorization: Bearer <token>`.
+Operations that move money require an `Idempotency-Key` header. Errors are
+[RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457) with a stable `code`
+to branch on, and the `requestId` that also appears in the logs:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Content",
+  "status": 422,
+  "detail": "The account does not have enough funds for this operation.",
+  "instance": "/api/v1/transfers",
+  "code": "INSUFFICIENT_FUNDS",
+  "transactionId": "01a24284-97af-776c-a5ee-5fbc120f19b8",
+  "requestId": "baa584d7-ee9e-49e0-b146-927014a00dc7",
+  "timestamp": "2026-12-04T19:25:15.577Z"
+}
+```
+
+Reference: Swagger UI, or the OpenAPI snapshot [docs/api/openapi.json](docs/api/openapi.json)
+(checked in CI: the API cannot change by accident). Rules: [api-conventions.md](docs/api-conventions.md).
+
+## Documentation
+
+| Document | What it explains |
 |---|---|
-| `shared` | Cross-cutting building blocks: error categories and codes, API base paths, the audit event, global error handling, request id logging, clock, OpenAPI metadata |
-| `identity` | Users, login (JWT), roles and permissions, account lockout — see [docs/security.md](docs/security.md) |
-| `ledger` | General ledger: double-entry journal entries, balances, running balances, verification — see [docs/ledger.md](docs/ledger.md) |
-| `accounts` | Account holders (DNI, RTN, passport), customer accounts with check-digit numbers, status and its history |
-| `transactions` | Transaction engine: deposits, withdrawals, transfers, reversals and the money of payments, idempotency keys, lifecycle and status history — see [docs/transactions.md](docs/transactions.md) |
-| `payments` | Payments to beneficiaries outside TPS: the provider port and its HTTP adapter, attempts, retries with backoff, background worker — see [docs/payments.md](docs/payments.md) |
-| `reconciliation` | Daily reconciliation of payments with the provider's statement: matching rules, settling payments from the statement, discrepancies and their resolution, run history — see [docs/reconciliation.md](docs/reconciliation.md) |
-| `audit` | The append-only audit trail: stores the audit events other modules publish, read by auditors — see [docs/security.md](docs/security.md#audit-trail) |
-| `simulator` | A simulated payment provider (`/simulator/v1`): payments and a daily statement, with its own API key and scenarios chosen by the beneficiary account; depends on no module |
-
-Dependencies only go one way: `reconciliation → payments → transactions → accounts →
-ledger → shared`, and every business module uses `identity` only for its permission
-names. Modules report what is worth auditing by publishing an event; the `audit` module
-stores it, and nothing depends on it. The simulator is a stand-in for a system outside
-TPS: nothing depends on it, and it depends on nothing.
-Architectural decisions are documented as ADRs in [docs/adr](docs/adr/README.md),
-and the REST rules in [docs/api-conventions.md](docs/api-conventions.md).
+| [demo.md](docs/demo.md) | The eight demo scenarios, with real requests and responses |
+| [architecture.md](docs/architecture.md) | Context, deployment, modules and delivery, as diagrams |
+| [database.md](docs/database.md) | The schema, and what PostgreSQL itself guarantees |
+| [ledger.md](docs/ledger.md) | Accounts and the double-entry ledger |
+| [transactions.md](docs/transactions.md) | The transaction engine: lifecycle, idempotency, transfers, reversals, concurrency |
+| [payments.md](docs/payments.md) | Payments: holds, provider answers, retries, the simulated provider |
+| [reconciliation.md](docs/reconciliation.md) | Statements, matching rules, discrepancies and their resolution |
+| [security.md](docs/security.md) | Roles, permissions, authentication, the audit trail |
+| [api-conventions.md](docs/api-conventions.md) | REST and error format rules |
+| [testing.md](docs/testing.md) | Testing strategy, financial invariants and the tests that prove them |
+| [ci-cd.md](docs/ci-cd.md) | Every CI check, and how a release reaches the demo |
+| [deployment.md](docs/deployment.md) | Setting up and operating the deployment: deploy, roll back, reset |
+| [configuration.md](docs/configuration.md) | Profiles and every environment variable |
+| [limitations-and-roadmap.md](docs/limitations-and-roadmap.md) | What TPS does not do yet, and what comes next |
+| [adr/](docs/adr/README.md) | The 13 architecture decisions, with their context and consequences |
+| [PLAN.md](docs/PLAN.md) | The development plan, phase by phase |
 
 ## Repository layout
 
 ```
 .
-├── backend/              Spring Boot application (Maven project)
-│   ├── src/main/java/    Application code, organized by business module
-│   ├── src/main/resources/
-│   │   ├── application*.yml   Configuration per profile (dev, prod)
-│   │   └── db/migration/      Flyway SQL migrations
-│   ├── src/test/java/    Tests (unit, property-based, integration, security, failure)
-│   ├── src/test/k6/      Performance baseline script (k6)
-│   └── Dockerfile        Multi-stage production image
-├── docs/
-│   ├── PLAN.md           Development plan and phases
-│   ├── api-conventions.md  REST API and error format rules
-│   ├── security.md       Security model: roles, permissions, authentication
-│   ├── ledger.md         Accounts and ledger: double entry, rules, endpoints
-│   ├── transactions.md   Transaction engine: lifecycle, idempotency, concurrency
-│   ├── payments.md       Payments: holds, provider answers, retries, the simulator
-│   ├── reconciliation.md Reconciliation: statements, matching rules, discrepancies
-│   ├── testing.md        Testing strategy, invariants and their tests, known limitations
-│   ├── api/openapi.json  Reviewed snapshot of the API contract (checked in CI)
-│   └── adr/              Architecture Decision Records
-├── .github/
-│   ├── workflows/        CI pipelines (GitHub Actions)
-│   ├── scripts/          Scripts used by the pipelines (guards, smoke test, scans, summaries)
-│   └── dependabot.yml    Automated dependency updates
-└── docker-compose.yml    Local environment (PostgreSQL + optional backend)
+├── backend/                 Spring Boot application (Maven)
+│   ├── src/main/java/       Code, one package per business module
+│   ├── src/main/resources/  Configuration per profile, Flyway migrations
+│   ├── src/test/            Tests (unit, property-based, integration, security, failure), k6 script
+│   └── Dockerfile           Multi-stage, layered production image with an AOT cache
+├── docs/                    Documentation, ADRs, API contract snapshot
+├── scripts/demo.sh          The demo scenarios, also run by CI and after every deploy
+├── .github/workflows/       CI (backend, security, docs), release and deployment
+├── .github/scripts/         Scripts used by the workflows
+└── docker-compose.yml       Local PostgreSQL, and the backend image
 ```
 
-## Getting started
-
-### Prerequisites
-
-- Java 25 (JDK)
-- Docker (Docker Desktop on Windows/macOS)
-
-Maven does not need to be installed — use the included wrapper (`./mvnw`,
-or `mvnw.cmd` on Windows CMD/PowerShell).
-
-### Run locally
-
-```bash
-# 1. Optional: customize local settings
-cp .env.example .env
-
-# 2. Start PostgreSQL
-docker compose up -d
-
-# 3. Run the application (dev profile is the default)
-cd backend
-./mvnw spring-boot:run
-```
-
-On startup the application connects to PostgreSQL, applies all Flyway
-migrations and, on an empty database, creates the local administrator
-**`admin` / `admin-local-password`** (throwaway local credentials). Then open:
-
-| URL | What |
-|---|---|
-| <http://localhost:8080/swagger-ui.html> | Interactive API documentation (Swagger UI) |
-| <http://localhost:8080/v3/api-docs> | OpenAPI 3 document (JSON) |
-| <http://localhost:8080/actuator/health> | Health (`/liveness` and `/readiness` probes below it) |
-| <http://localhost:8080/actuator/info> | Application name, version and Java runtime |
-
-Every API call except login needs a token:
-
-```bash
-# Log in and copy "accessToken" from the response
-curl -X POST http://localhost:8080/api/v1/auth/tokens   -H "Content-Type: application/json"   -d '{"username": "admin", "password": "admin-local-password"}'
-
-# Call the API with it
-curl http://localhost:8080/api/v1/users/me -H "Authorization: Bearer <accessToken>"
-```
-
-In Swagger UI, log in with `POST /api/v1/auth/tokens`, click **Authorize** and
-paste the token. Roles, permissions and all endpoints:
-[docs/security.md](docs/security.md).
-
-The administrator only manages users (segregation of duties). To work with
-accounts, create an `OPERATOR` (and an `AUDITOR` to read the ledger) with
-`POST /api/v1/users`, log in as that user, then follow the examples in
-[docs/ledger.md](docs/ledger.md#example-open-an-account-as-an-operator); to move
-money, [docs/transactions.md](docs/transactions.md#example-a-deposit-and-its-retry-as-an-operator)
-(and [a transfer and its reversal](docs/transactions.md#example-a-transfer-and-its-reversal),
-or [a payment whose answer arrives too late](docs/payments.md#example-a-payment-whose-answer-arrives-too-late-as-an-operator));
-to reconcile, [docs/reconciliation.md](docs/reconciliation.md#example-release-a-payment-the-provider-never-received).
-Auditors read the audit trail at `GET /api/v1/audit-events`.
-
-### Run everything in containers
-
-```bash
-docker compose --profile app up --build
-```
-
-This builds the backend image and runs it with the `prod` profile against the
-PostgreSQL container, on <http://localhost:8080>. The backend container reports
-`healthy` once its readiness probe (application + database) passes:
-`docker compose ps`.
-
-To check that the running image works end to end, as CI does (needs `curl` and
-`jq`):
-
-```bash
-bash .github/scripts/smoke-test.sh
-```
-
-### Run the tests
-
-```bash
-cd backend
-./mvnw verify
-```
-
-Tests start a real PostgreSQL instance with Testcontainers, so Docker must be
-running. No local database is required. The build fails if line coverage drops under
-90 % or branch coverage under 80 %. Mutation testing, the performance baseline and the
-security scan run separately: see [docs/testing.md](docs/testing.md#how-to-run-each-suite).
-
-## Configuration
-
-| Profile | When | Database connection | Logs |
-|---|---|---|---|
-| `dev` (default) | Local development | Local Docker PostgreSQL (defaults in `application-dev.yml`) | Plain text, with request id and user id |
-| `prod` | Docker image, deployments | Required environment variables, no defaults | JSON (Elastic Common Schema) |
-
-Environment variables for deployments (`prod` profile):
-
-| Variable | Required | Purpose |
-|---|---|---|
-| `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Yes | Database connection (Spring Boot standard) |
-| `TPS_SECURITY_JWT_SECRET` | Yes | Token signing key, Base64, at least 32 bytes (`openssl rand -base64 32`) |
-| `TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME`, `TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD` | First start only | Creates the first administrator when the database has no users |
-| `TPS_PAYMENTS_PROVIDER_API_KEY`, `TPS_SIMULATOR_API_KEY` | Yes | The key TPS presents to the payment provider (for payments and statements), and the key the simulated provider expects (the same value) |
-
-The application refuses to start if a required value is missing. All security
-settings: [docs/security.md](docs/security.md#configuration); payment settings:
-[docs/payments.md](docs/payments.md#configuration); reconciliation settings:
-[docs/reconciliation.md](docs/reconciliation.md#configuration).
-
-## API conventions
-
-All endpoints live under `/api/v1`. Successful responses return the resource
-itself; errors use [RFC 9457 Problem Details](https://www.rfc-editor.org/rfc/rfc9457)
-with a stable `code` and the request id:
-
-```json
-{
-  "type": "about:blank",
-  "title": "Not Found",
-  "status": 404,
-  "detail": "The requested endpoint does not exist.",
-  "instance": "/api/v1/unknown",
-  "code": "NOT_FOUND",
-  "requestId": "3f2a9c1e-6b1d-4a57-9f1e-2a4c8d0b7e11",
-  "timestamp": "2026-11-23T18:04:12.345Z"
-}
-```
-
-Every response carries an `X-Request-Id` header that also appears in the logs.
-Requests are authenticated with `Authorization: Bearer <token>`; lists are
-paginated (`?page=0&size=20`). Full rules:
-[docs/api-conventions.md](docs/api-conventions.md).
-
-## Continuous integration
-
-Every push and pull request to `main` or `develop` runs
-[Backend CI](.github/workflows/backend-ci.yml):
-
-| Job | What it checks |
-|---|---|
-| **Build and test** | Compiles with Java 25, runs the full test suite (including database, concurrency and module boundary tests against PostgreSQL), publishes a *Test results* check, writes a tests and coverage summary on the run page, and uploads test and coverage (JaCoCo) reports as artifacts |
-| **Build Docker image** | Builds the production image from `backend/Dockerfile` (not published) |
-| **Migration guard** | Fails if a merged Flyway migration is modified, deleted or renamed, or if a new one is misnamed or out of order |
-| **API contract** | After *Build and test*: fails if the code changes the REST API without updating the reviewed OpenAPI snapshot [docs/api/openapi.json](docs/api/openapi.json) |
-| **Smoke test** | After *Build Docker image*: starts that image with PostgreSQL (`docker compose`, `prod` profile) and drives the real API — login, account, deposit, payments through the simulated provider (one completed by the background worker, one settled by reconciling the day with the provider's statement), balance |
-| **Image scan** | After *Build Docker image*: scans that image with Trivy, sends the findings to the *Security* tab, and fails on a CRITICAL vulnerability that has a fix |
-
-[Extended checks](.github/workflows/extended-checks.yml) are slower: they run every
-Monday, on demand, and on pull requests to `main` (a release), and are not required:
-
-| Job | What it checks |
-|---|---|
-| **Security scan (ZAP)** | Starts the production image and attacks the running API through its OpenAPI document, logged in; fails on a High risk alert |
-| **Performance baseline (k6)** | Steady load on deposits, transfers, payments and reads; latency per operation in the run summary; fails if one gets much slower |
-| **Mutation testing (PIT)** | How many deliberate bugs in the domain code the unit tests catch; reported per class, never failed on a score |
-
-[Release](.github/workflows/release.yml) runs when a version tag (`vX.Y.Z`) is pushed:
-it checks that the tag is on `main` and matches the backend version, builds the jar and
-publishes the [GitHub Release](https://github.com/Kener-Cartagena/TPS/releases) with
-generated notes, the jar and the OpenAPI document.
-
-[Branch policy](.github/workflows/branch-policy.yml) runs on every pull request:
-**Branch policy** fails if a pull request into `main` does not come from
-`develop`, the only branch released into `main`.
-
-[Security](.github/workflows/security.yml) runs on every push and pull request
-to `main` or `develop`, and every Monday:
-
-| Job | What it checks |
-|---|---|
-| **CodeQL** (`java-kotlin`, `actions`) | Static security analysis of the Java code and of the workflow files; findings appear in the *Security* tab |
-| **Dependency review** | Pull requests only: fails if the PR adds a dependency with a known vulnerability (moderate or worse) |
-
-Pull requests cannot be merged unless CI passes.
-[Dependabot](.github/dependabot.yml) opens weekly pull requests to update Maven
-dependencies, GitHub Actions and Docker base images.
-
-## Roadmap
+## Status and roadmap
 
 | Phase | Scope | Status |
 |---|---|---|
@@ -292,12 +191,14 @@ dependencies, GitHub Actions and Docker base images.
 | 6 | Payment processing and simulated integrations | ✅ Done |
 | 7 | Reconciliation and operational reliability | ✅ Done |
 | 8 | Advanced testing and security hardening | ✅ Done |
-| 9 | Deployment and portfolio presentation | Planned |
-| 10 | React + TypeScript dashboard | Planned |
+| 9 | Deployment and portfolio presentation | ✅ Done |
+| 10 | React + TypeScript dashboard (v1) | Next |
 
-Details for every phase: [docs/PLAN.md](docs/PLAN.md).
+What TPS deliberately does not do yet, and what comes after v1:
+[limitations-and-roadmap.md](docs/limitations-and-roadmap.md). Each phase is a
+[release](https://github.com/Kener-Cartagena/TPS/releases).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model and commit
-conventions.
+The branching model, commit conventions and release steps are in
+[CONTRIBUTING.md](CONTRIBUTING.md).

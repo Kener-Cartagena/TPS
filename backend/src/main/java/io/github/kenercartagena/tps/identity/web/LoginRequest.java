@@ -1,5 +1,6 @@
 package io.github.kenercartagena.tps.identity.web;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
@@ -8,8 +9,8 @@ import jakarta.validation.constraints.Size;
  * bound the hashing work); format rules would hint at which usernames can exist.
  */
 record LoginRequest(
-        @NotBlank @Size(max = 50) String username,
-        @NotBlank @Size(max = 128) String password) {
+        @NotBlank @Size(max = 50) @Schema(example = "operator.demo") String username,
+        @NotBlank @Size(max = 128) @Schema(example = "your-password") String password) {
 
     /** Never print the password. */
     @Override

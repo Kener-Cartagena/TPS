@@ -30,17 +30,17 @@ journal entry balanced, every stored balance equal to the sum of its postings.
 
 ### Numbers
 
-At the end of Phase 8 (`./mvnw verify`, about 3 minutes on a laptop):
+At the end of Phase 9 (`./mvnw verify`, about 3 minutes on a laptop):
 
 | | Tests |
 |---|---:|
 | Unit (plain Java, including architecture) | 259 |
 | Property-based (each one runs hundreds of generated cases) | 16 |
 | Web slice (authorization matrices, error handling) | 209 |
-| Integration (whole application with PostgreSQL) | 231 |
-| **Total**, in 59 classes | **715** |
+| Integration (whole application with PostgreSQL) | 235 |
+| **Total**, in 60 classes | **719** |
 
-Line coverage 93.5 %, branch coverage 82.9 % (see [Coverage](#coverage)).
+Line coverage 93.6 %, branch coverage 83.1 % (see [Coverage](#coverage)).
 
 ## Financial invariants and the tests that prove them
 
@@ -282,7 +282,7 @@ configured the same way, so integration tests use exactly the same three annotat
 @Import(TestcontainersConfiguration.class)
 ```
 
-Four contexts with a database are started per build, each for a reason:
+Five contexts with a database are started per build, each for a reason:
 
 | Context | Used by | Why it is different |
 |---|---|---|
@@ -290,16 +290,15 @@ Four contexts with a database are started per build, each for a reason:
 | Short lock timeout | `TransactionConcurrencyTests` | `lock-timeout=2s`, so the test of an operation that waits too long for a lock takes 2 s, not 5 |
 | Reconciliation | `ReconciliationIntegrationTests` | A clock the test moves (`MutableClock`), and 2 payment attempts instead of 8 |
 | Failure injection | `FailureAndRecoveryTests` | Spies on the real beans, short database timeouts, and a database it pauses |
+| Behind a proxy | `ForwardedHeadersTests` | Trusts `X-Forwarded-*` (`server.forward-headers-strategy=native`), as a deployment behind a proxy does, and a login rate limit of 2 |
 
 Web slice tests (`@WebMvcTest`) start only Spring MVC, in less than a second each, with
 no database.
 
 ## Known limitations
 
-What is deliberately not done, or not covered, in one place. Each item links to where it
-is explained.
-
-**Testing**
+Of the tests themselves; every other limitation of TPS (security, operations, the demo)
+is listed in [limitations-and-roadmap.md](limitations-and-roadmap.md).
 
 - **The performance baseline is not a load test.** It measures one instance on a shared
   GitHub runner; numbers vary from run to run and say nothing about capacity in
@@ -315,21 +314,3 @@ is explained.
 - **Failures are injected at chosen points**, not everywhere: a crash of the process
   itself (not an exception) is covered by the design (one database transaction per
   step, pending payments resumed by the worker), not by a test that kills the JVM.
-
-**Security** ([security.md](security.md#known-limitations))
-
-- Tokens cannot be revoked before they expire, and there are no refresh tokens.
-- The login rate limit counts the TCP peer's address, per instance, in memory: behind a
-  proxy it must trust `X-Forwarded-For` from that proxy (Phase 9).
-- No password reset by an administrator.
-
-**Operations**
-
-- The audit trail is never archived ([security.md](security.md#known-limitations)).
-- One payment provider (the simulator), polled rather than notified; no refunds, fees or
-  incoming payments ([payments.md](payments.md#known-limitations)).
-- Reconciliation matches by reference only, and corrections (refunds, adjustments,
-  four-eyes approval) happen outside TPS
-  ([reconciliation.md](reconciliation.md#known-limitations)).
-- No metrics or alerting yet: the log events to alert on are named, the platform comes
-  with the deployment (Phase 9, [ADR 0011](adr/0011-audit-trail-and-operational-logs.md)).

@@ -71,6 +71,41 @@ class ApiContractTests {
         Files.writeString(OUTPUT, json, StandardCharsets.UTF_8);
     }
 
+    /**
+     * What Swagger UI shows matches what the API does: each operation documents the status
+     * it answers with on success (201 for what it creates, not a generic 200), and its
+     * errors as Problem Details.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    void documentsTheRealResponsesOfEveryOperation() {
+        String body = client.get().uri("/v3/api-docs").exchange()
+                .expectStatus().isOk()
+                .expectBody(String.class).returnResult().getResponseBody();
+        Map<String, Object> paths = (Map<String, Object>) JSON.readValue(body, Map.class).get("paths");
+
+        paths.forEach((path, operations) -> ((Map<String, Object>) operations).forEach((method, operation) -> {
+            Map<String, Object> responses = (Map<String, Object>) ((Map<String, Object>) operation).get("responses");
+            assertThat(responses.keySet()).as("%s %s", method, path)
+                    .anyMatch(code -> code.startsWith("2"))
+                    .contains("default");
+        }));
+
+        assertThat(responses(paths, "/api/v1/deposits", "post")).containsKey("201").doesNotContainKey("200");
+        assertThat(responses(paths, "/api/v1/transfers", "post")).containsKey("201").doesNotContainKey("200");
+        assertThat(responses(paths, "/api/v1/payments", "post")).containsKeys("201", "202").doesNotContainKey("200");
+        assertThat(responses(paths, "/api/v1/users/me/password", "put")).containsKey("204").doesNotContainKey("200");
+        assertThat(responses(paths, "/api/v1/accounts/{accountId}", "get")).containsKeys("200", "401", "403", "404");
+        assertThat(responses(paths, "/api/v1/auth/tokens", "post")).as("login is public")
+                .containsKeys("200", "400").doesNotContainKeys("401", "403");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> responses(Map<String, Object> paths, String path, String method) {
+        Map<String, Object> operations = (Map<String, Object>) paths.get(path);
+        return (Map<String, Object>) ((Map<String, Object>) operations.get(method)).get("responses");
+    }
+
     /** Sorted keys, and none of the values that change from one run or release to the next. */
     @SuppressWarnings("unchecked")
     private static Map<String, Object> normalized(Map<String, Object> document) {

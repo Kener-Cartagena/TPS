@@ -8,6 +8,7 @@ import io.github.kenercartagena.tps.transactions.application.TransactionEngine;
 import io.github.kenercartagena.tps.transactions.application.TransactionView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -49,6 +50,8 @@ class ReversalController {
                     + OperationDocs.OUTCOMES + " Rule codes: TRANSACTION_ALREADY_REVERSED, "
                     + "TRANSACTION_NOT_REVERSIBLE, INSUFFICIENT_FUNDS, " + OperationDocs.ACCOUNT_RULES
                     + ". Requires REVERSAL_EXECUTE.")
+    @ApiResponse(responseCode = "201", description = "The reversal transaction, COMPLETED; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<TransactionView> reverse(@AuthenticationPrincipal Jwt token,
             @PathVariable UUID transactionId,
             @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = OperationDocs.KEY_DESCRIPTION)

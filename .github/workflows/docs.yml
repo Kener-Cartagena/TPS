@@ -1,0 +1,61 @@
+# =============================================================================
+# Docs check — every link between the repository's documents leads somewhere.
+#
+# The documentation is a set of Markdown files that link to each other and to the code
+# (README -> docs/ -> ADRs -> sections of other docs). Renaming a file or a heading
+# silently breaks the links to it; this job finds them. It checks, without going online
+# (--offline), that every relative link points to a file that exists, and every #anchor
+# to a heading that exists in it. Links to other websites are not checked: they would
+# make the result depend on someone else's server.
+#
+# It runs on every push and pull request, like Backend CI. It is not a required check;
+# a broken link is fixed in the next commit.
+#
+# Run it locally (Docker):
+#   docker run --rm -v "$PWD:/input:ro" -w /input lycheeverse/lychee:0.24.2 \
+#     --offline --no-progress --include-fragments README.md CONTRIBUTING.md docs
+#
+# New concept: a third-party action that runs a tool in a container (lychee), configured
+# through `args`, the same arguments as on the command line.
+# =============================================================================
+
+name: Docs check
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  links:
+    name: Docs links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Check the links between documents
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: v0.24.2
+          args: >-
+            --offline
+            --no-progress
+            --include-fragments
+            README.md
+            CONTRIBUTING.md
+            docs
+          # The action writes its report to the run summary.
+          jobSummary: true
+          fail: true
