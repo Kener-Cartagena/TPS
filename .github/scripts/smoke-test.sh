@@ -14,7 +14,10 @@
 #   4. pays 400.00; the provider approves at once            -> 201 COMPLETED;
 #   5. pays 100.00; the provider answers "pending" first     -> 202 PENDING, and the
 #      background worker completes it a moment later;
-#   6. the ledger balance and the available balance are both 500.00.
+#   6. the ledger balance and the available balance are both 500.00;
+#   7. pays 50.00; the provider pays but its answer is lost  -> 202 PENDING, money on
+#      hold; the operator reconciles the day with the provider's statement, which
+#      shows it paid: the payment completes, and the balance is 450.00.
 #
 # Every name it creates is random, so it can run again against the same database.
 # It never prints a token or a password.
@@ -223,5 +226,29 @@ call GET "/accounts/${account_id}/balance" 200
 expect .ledgerBalance 500.00 "Balance"
 expect .availableBalance 500.00 "Balance"
 pass "Balance 500.00: ledger and available, nothing left on hold"
+
+# ---- 7. Reconciliation with the provider's statement ----------------------------
+# 9007: the provider pays, but every answer is lost (504). Only its daily statement
+# tells TPS that the payment was made (docs/reconciliation.md).
+
+call POST /payments 202 "$(payment 50.00 HN00SMOKE0009007)" "smoke-payment-${run_id}-3"
+expect .status PENDING "Payment with a lost answer"
+lost_id="$(field .id)"
+business_date="$(field .createdAt | cut -c1-10)"
+call GET "/accounts/${account_id}/balance" 200
+expect .availableBalance 450.00 "Balance while the payment is unknown"
+pass "Payment of 50.00 whose answer is lost: 202 PENDING, money on hold"
+
+call POST /reconciliation/runs 201 "$(jq -n --arg d "${business_date}" '{date: $d}')"
+expect .status COMPLETED "Reconciliation run"
+run_id_reconciliation="$(field .id)"
+call GET "/reconciliation/runs/${run_id_reconciliation}/items?outcome=SETTLED_FROM_STATEMENT&size=100" 200
+expect "[.content[] | select(.reference == \"${lost_id}\")] | length" 1 "Reconciliation result"
+call GET "/payments/${lost_id}" 200
+expect .status COMPLETED "Payment settled from the statement"
+call GET "/accounts/${account_id}/balance" 200
+expect .ledgerBalance 450.00 "Balance after reconciliation"
+expect .availableBalance 450.00 "Balance after reconciliation"
+pass "Reconciliation of ${business_date}: the statement shows it paid, so it completes; balance 450.00"
 
 echo "Smoke test passed."
