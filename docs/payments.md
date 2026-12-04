@@ -109,8 +109,9 @@ that runs every second:
 - **A limit.** After 8 attempts without a final answer the payment stays `PENDING`, its
   money stays on hold, and it is flagged `retriesExhausted`. It is **never** failed and
   released automatically: if the provider did pay, releasing the money would let it be
-  spent twice. Resolving it (checking with the provider) is a reconciliation task
-  (Phase 7).
+  spent twice. It is resolved by [reconciliation](reconciliation.md): if the
+  provider's statement shows it paid, it completes; if the complete statement does not
+  list it, an operator can release its money.
 - **Safe with several workers or instances.** The worker takes the payments due with
   `FOR UPDATE SKIP LOCKED` and leases them for 30 s (`attempt-lease`): no two workers
   take the same payment, and if one stops mid-way, another takes it when the lease
@@ -149,10 +150,13 @@ over HTTP exactly as it would call a real provider. It has its own API key
 | `9004` | `503` twice, then approves | `202`, two `UNKNOWN` attempts, then `COMPLETED` |
 | `9005` | Refuses the request: `422 UNSUPPORTED_BENEFICIARY_BANK` | `502 PAYMENT_PROVIDER_FAILED`, hold released |
 | `9006` | `503` always | `202`, retried 8 times, then `retriesExhausted`, money still held |
+| `9007` | Approves, but every answer is lost: `504` | `202`, retried until exhausted; reconciliation completes it |
+| `9008`, `9009`, `9010` | Approve at once; the daily statement then disagrees | `201`; see [reconciliation.md](reconciliation.md#the-providers-statement) |
 
-Its answer: `200 {paymentId, reference, status, reasonCode, message}`; `422` or `503`
-`{code, message}`; `409` if a reference is reused for a different payment; `401` without
-the right key.
+Its answer: `200 {paymentId, reference, status, reasonCode, message}`; `422`, `503` or
+`504` `{code, message}`; `409` if a reference is reused for a different payment; `401`
+without the right key. It also publishes a daily statement of the payments it received,
+which [reconciliation](reconciliation.md) compares with TPS's records.
 
 ### Example: a payment whose answer arrives too late (as an operator)
 
@@ -251,10 +255,9 @@ Operators pay and read; auditors read; administrators have no access (see
   second one needs only an adapter.
 - **Polling, no webhooks.** TPS asks the provider again instead of being notified;
   webhooks (with signed requests) are a possible improvement.
-- **Exhausted payments wait for a person.** There is no endpoint yet to resolve a
-  payment whose retries ran out; reconciliation with the provider's records comes in
-  Phase 7.
-- **No refunds, no fees, no incoming payments.** Planned after v1 (refunds, fees) and
-  in Phase 7 (provider feeds).
+- **Exhausted payments wait for reconciliation.** A payment whose retries ran out is
+  settled by the provider's statement, or released by an operator once a complete
+  statement proves the provider never had it ([reconciliation.md](reconciliation.md)).
+- **No refunds, no fees, no incoming payments.** Planned after v1.
 - **The simulator is always on**, so the demo works out of the box; a deployment with a
   real provider would turn it off.

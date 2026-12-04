@@ -15,6 +15,8 @@ accepted — if a decision changes, a new ADR supersedes the old one.
 | [0007](0007-transaction-engine-and-idempotency.md) | Transaction engine and idempotency | Accepted |
 | [0008](0008-transfers-and-reversals.md) | Internal transfers and reversals | Accepted |
 | [0009](0009-payments-and-provider-integration.md) | Payments and provider integration | Accepted |
+| [0010](0010-reconciliation-with-provider-statements.md) | Reconciliation with the provider's statements | Accepted |
+| [0011](0011-audit-trail-and-operational-logs.md) | Audit trail and operational logs | Accepted |
 
 New ADRs: copy the structure of an existing one, use the next number, and add
 it to this table.

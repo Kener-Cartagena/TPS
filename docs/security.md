@@ -41,13 +41,18 @@ A permission is added in the phase that introduces the operation it protects:
 | `TRANSFER_EXECUTE` | | ✔ | | 5 ✅ |
 | `REVERSAL_EXECUTE` | | ✔ | | 5 ✅ |
 | `PAYMENT_EXECUTE` | | ✔ | | 6 ✅ |
-| `RECONCILIATION_RUN` | | ✔ | | 7 |
-| `RECONCILIATION_READ` | | ✔ | ✔ | 7 |
-| `AUDIT_READ` | | | ✔ | 7 |
+| `RECONCILIATION_RUN` | | ✔ | | 7 ✅ |
+| `RECONCILIATION_READ` | | ✔ | ✔ | 7 ✅ |
+| `AUDIT_READ` | | | ✔ | 7 ✅ |
 
 `LEDGER_READ` (internal accounts, journal entries, ledger verification) is for
 auditors only: operators work with customer accounts, and their balances and
 movements, through `ACCOUNT_READ`.
+
+`AUDIT_READ` is for auditors only too: the audit trail records what administrators
+and operators do, so neither of them reads it. `RECONCILIATION_RUN` counts as moving
+money (it settles pending payments and can release their money), so administrators
+and auditors never have it.
 
 Rules enforced for every caller:
 
@@ -72,7 +77,13 @@ Account holders, accounts and the ledger (`ACCOUNT_READ`, `ACCOUNT_MANAGE`,
 Deposits, withdrawals, transfers, reversals and transactions (`DEPOSIT_EXECUTE`,
 `WITHDRAWAL_EXECUTE`, `TRANSFER_EXECUTE`, `REVERSAL_EXECUTE`, `TRANSACTION_READ`):
 see [transactions.md](transactions.md#endpoints). Payments (`PAYMENT_EXECUTE`,
-`TRANSACTION_READ`): see [payments.md](payments.md#endpoints).
+`TRANSACTION_READ`): see [payments.md](payments.md#endpoints). Reconciliation
+(`RECONCILIATION_RUN`, `RECONCILIATION_READ`): see
+[reconciliation.md](reconciliation.md#endpoints).
+
+| Method and path | Access | Description |
+|---|---|---|
+| `GET /api/v1/audit-events?actorId=&action=&resourceType=&resourceId=&from=&to=` | `AUDIT_READ` | The audit trail, newest first |
 
 The simulated payment provider (`/simulator/v1/**`) is not part of the TPS API: it has
 its own filter chain and accepts only its API key (`X-Api-Key`), never a user's token
@@ -127,6 +138,42 @@ the repository: they are only for your machine.
 - Every login failure returns the same response (`401 INVALID_CREDENTIALS`,
   "Invalid username or password."), whatever the reason.
 
+## Audit trail
+
+Who did what, and when, outside the books, in an append-only table that nobody can
+edit, administrators included (see
+[ADR 0011](adr/0011-audit-trail-and-operational-logs.md)). Each event has `occurredAt`,
+`action`, `resourceType` and `resourceId`, `actorId` (none for TPS itself or an anonymous
+caller), the `requestId` of the request (to find its log lines) and a few `details`.
+
+| Action | Resource | Details |
+|---|---|---|
+| `LOGIN_SUCCEEDED` | `USER` | |
+| `LOGIN_FAILED` | `USER` (none for an unknown username) | `reason`: `BAD_CREDENTIALS`, `LOCKED`, `DISABLED` |
+| `USER_LOCKED` | `USER` | `lockedUntil`, `failedLogins` |
+| `ACCESS_DENIED` | `REQUEST` | `method`, `path`, `rule` (the permission check that refused it) |
+| `USER_CREATED` | `USER` | `username`, `role` |
+| `USER_ROLE_CHANGED` / `USER_STATUS_CHANGED` | `USER` | `from`, `to` |
+| `PASSWORD_CHANGED` | `USER` | |
+| `ACCOUNT_HOLDER_REGISTERED` | `ACCOUNT_HOLDER` | `holderType` |
+| `ACCOUNT_OPENED` | `ACCOUNT` | `accountNumber`, `holderId`, `type`, `currency` |
+| `ACCOUNT_STATUS_CHANGED` | `ACCOUNT` | `from`, `to`, `reason` |
+| `RECONCILIATION_RUN_COMPLETED` / `RECONCILIATION_RUN_FAILED` | `RECONCILIATION_RUN` | `businessDate`, counts or `reason` |
+| `RECONCILIATION_ITEM_RESOLVED` | `RECONCILIATION_ITEM` | `resolution`, `outcome`, `reference`, `runId` |
+
+An event is stored in the same database transaction as what it records: a refused
+operation leaves none. Money movements are not repeated here: each transaction keeps who
+requested it and its status history, and the ledger its journal entries. Passwords,
+tokens, keys and the username typed in a failed login of an unknown user are never
+stored. Anonymous `401`s are not recorded.
+
+```bash
+curl "http://localhost:8080/api/v1/audit-events?action=ACCESS_DENIED&from=2026-11-30T00:00:00Z"   -H "Authorization: Bearer <auditor token>"
+```
+
+Every log line of a request also carries its `requestId` and, once the token is verified,
+the `userId` (fields of the JSON logs in the `prod` profile).
+
 ## Error responses
 
 Security errors use the standard [Problem Details format](api-conventions.md#errors-rfc-9457-problem-details):
@@ -166,8 +213,7 @@ oversights:
 - **No refresh tokens.** Users log in again when the token expires. To be designed
   with the dashboard (Phase 10).
 - **No rate limiting per IP address**, only the per-account lockout (Phase 8).
-- **No persistent audit trail yet.** Security events (logins, user changes) are
-  written to the logs with user ids; the audit module stores them later. Account
-  status changes already have their own immutable history (who, when, why).
+- **The audit trail is never archived.** It grows without limit; moving old events
+  to cheaper storage is future work.
 - **No password reset by an administrator.** A user who forgets their password
   needs a new account for now.

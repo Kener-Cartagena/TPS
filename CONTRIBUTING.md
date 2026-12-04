@@ -37,7 +37,17 @@ reasoning behind it is recorded in
       `backend/pom.xml` to `X.Y.Z` (without `-SNAPSHOT`) and merge it into
       `develop` through a pull request.
    2. Open a pull request from `develop` into `main` and merge it.
-   3. Tag the merge commit on `main` (`vX.Y.Z`).
+   3. Tag the merge commit on `main` with an annotated tag and push it:
+      ```bash
+      git switch main && git pull
+      git tag -a vX.Y.Z -m "Release vX.Y.Z"
+      git push origin vX.Y.Z
+      ```
+      The tag starts the **Release** workflow: it checks that the tag is on `main`
+      and matches the version in `backend/pom.xml`, builds the jar, and publishes
+      the GitHub Release with notes generated from the merged pull requests, the
+      jar and the OpenAPI document. For a tag pushed earlier, run it by hand:
+      **Actions → Release → Run workflow**, with the tag.
    4. The next phase starts by bumping `develop` to the next
       `-SNAPSHOT` version (e.g. `0.6.0-SNAPSHOT`), in its first commit.
 
@@ -77,6 +87,13 @@ by hyphens, e.g. `feature/phase-3-accounts-ledger`.
   — see [docs/security.md](docs/security.md).
 - Code that needs the current time injects `java.time.Clock` instead of calling
   `Instant.now()`, so it can be tested with a fixed clock.
+- An operation worth auditing outside the books (security, administration,
+  reconciliation) publishes a `shared.audit.AuditEvent` with an `AuditAction` of
+  its module; money movements already keep their own history — see
+  [ADR 0011](docs/adr/0011-audit-trail-and-operational-logs.md).
+- Log lines that operations may alert on use SLF4J key-value pairs with a stable
+  `event` name (e.g. `payment.retries_exhausted`); never log secrets or personal
+  documents.
 - Schema changes are new Flyway migrations; merged migrations are never edited
   — see [ADR 0002](docs/adr/0002-postgresql-and-flyway.md). The *Migration
   guard* check enforces it: it fails if a merged migration is modified, deleted
