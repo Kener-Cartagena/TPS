@@ -17,13 +17,20 @@
 #   smoke         -> starts the production image with PostgreSQL (docker compose) and
 #                    drives the real API: login, account, deposit, payments through the
 #                    simulated provider, a reconciliation with its statement, balance.
+#   image-scan    -> scans the production image for known vulnerabilities (Trivy),
+#                    sends the findings to the Security tab, and fails on a CRITICAL
+#                    one that already has a fix.
 #
 # build, docker and migrations run IN PARALLEL. api-contract has `needs: build`:
 # it waits for build, and only runs if build passed, because it uses a file build
 # produced. That is how jobs depend on each other, and how they pass files: jobs
 # run on different machines, so a file travels as an "artifact" (upload in one job,
 # download in the other). smoke has `needs: docker`: it rebuilds the same image from
-# the layer cache that docker just filled, which takes seconds.
+# the layer cache that docker just filled, which takes seconds; so does image-scan.
+#
+# Slower checks (a security scan of the running API, a performance baseline, mutation
+# testing) are not here, on every push: they run weekly, on demand, and on pull
+# requests to main, in extended-checks.yml.
 #
 # If any job fails, the run is marked ❌ and — with branch protection enabled —
 # the pull request cannot be merged.
@@ -284,3 +291,92 @@ jobs:
       - name: Stop the containers
         if: ${{ always() }}
         run: docker compose --profile app down --volumes
+
+  image-scan:
+    # Candidate for a required status check: a CRITICAL vulnerability with a fix
+    # available should be fixed before the image can ship (see CONTRIBUTING.md).
+    name: Image scan
+    # Like smoke: waits for `docker`, then rebuilds the image from its cache.
+    needs: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # security-events: write lets this job upload its findings to the repository's
+    # Security tab (Code scanning), next to CodeQL's. Only this job gets it.
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      # Pinned by digest, like the third-party actions: a tag can move, a digest cannot.
+      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image from the cache
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          load: true
+          tags: tps-backend:scan
+          cache-from: type=gha
+
+      # Trivy lists every package in the image, the Alpine ones and the Java libraries
+      # inside the application jar, and looks each up in its vulnerability database.
+      # It runs as a container that reads the image from the runner's Docker (the
+      # socket). One scan, every severity, as JSON; the next steps read that file.
+      - name: Scan the image with Trivy
+        run: |
+          mkdir -p trivy
+          docker run --rm \
+            --volume /var/run/docker.sock:/var/run/docker.sock \
+            --volume "${PWD}/trivy:/out" \
+            "${TRIVY_IMAGE}" image --format json --output /out/trivy.json tps-backend:scan
+          docker run --rm --volume "${PWD}/trivy:/out" \
+            "${TRIVY_IMAGE}" convert --format sarif --output /out/trivy.sarif /out/trivy.json
+
+      # SARIF (Static Analysis Results Interchange Format) is the common format of
+      # code-scanning tools: uploaded, each finding becomes an alert in the Security
+      # tab, kept, tracked and closed when fixed. The category keeps Trivy's alerts
+      # apart from CodeQL's.
+      - name: Upload findings to the Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy/trivy.sarif
+          category: trivy-image
+
+      # The quality gate: fails on a CRITICAL vulnerability that has a fixed version
+      # (updating the base image or the library fixes it). One without a fix yet is
+      # listed, not failed: nothing can be done about it in this repository today.
+      - name: Fail on fixable CRITICAL vulnerabilities
+        run: |
+          vulnerabilities='[.Results[]?.Vulnerabilities[]?]'
+          count() { jq "${vulnerabilities} | map(select($1)) | length" trivy/trivy.json; }
+          fixable_critical="$(count '.Severity == "CRITICAL" and (.FixedVersion // "") != ""')"
+          {
+            echo "## Image scan (Trivy)"
+            echo
+            echo "| Severity | Vulnerabilities | With a fix |"
+            echo "|---|---:|---:|"
+            for severity in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
+              echo "| ${severity} | $(count ".Severity == \"${severity}\"") |" \
+                "$(count ".Severity == \"${severity}\" and (.FixedVersion // \"\") != \"\"") |"
+            done
+            echo
+            if (( fixable_critical > 0 )); then
+              echo "❌ CRITICAL vulnerabilities with a fix available:"
+              echo
+              jq -r "${vulnerabilities}"' | map(select(.Severity == "CRITICAL" and (.FixedVersion // "") != ""))
+                | .[] | "- \(.VulnerabilityID) in \(.PkgName) \(.InstalledVersion), fixed in \(.FixedVersion)"' \
+                trivy/trivy.json
+            else
+              echo "✅ No CRITICAL vulnerability with a fix available. Details: Security tab, Code scanning."
+            fi
+          } | tee -a "${GITHUB_STEP_SUMMARY}"
+          if (( fixable_critical > 0 )); then
+            echo "::error title=Image scan::${fixable_critical} CRITICAL vulnerabilities with a fix available"
+            exit 1
+          fi

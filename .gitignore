@@ -20,5 +20,10 @@ desktop.ini
 # Logs
 *.log
 
+# Reports of the scans and the performance baseline, when run locally
+zap-reports/
+k6-results/
+trivy/
+
 # Personal study notes and exercises (local only, never pushed)
 clases/

@@ -1863,7 +1863,7 @@
     },
     "/api/v1/auth/tokens" : {
       "post" : {
-        "description" : "Exchanges a username and password for an access token (JWT). Any failure returns 401 INVALID_CREDENTIALS without saying why. Too many consecutive failures lock the account temporarily.",
+        "description" : "Exchanges a username and password for an access token (JWT). Any failure returns 401 INVALID_CREDENTIALS without saying why. Too many consecutive failures lock the account temporarily. Too many logins from one address in a short time are refused with 429 RATE_LIMITED and a Retry-After header.",
         "operationId" : "login",
         "requestBody" : {
           "content" : {

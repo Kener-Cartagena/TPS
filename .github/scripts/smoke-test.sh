@@ -8,7 +8,8 @@
 # first administrator, the background payment worker, and the payment provider reached
 # over HTTP. It uses the public API the way a client would:
 #
-#   1. waits until /actuator/health/readiness is UP (application + database);
+#   1. waits until /actuator/health/readiness is UP (application + database), and
+#      /actuator/health shows nothing but its status;
 #   2. the administrator logs in and creates an operator, who logs in;
 #   3. the operator opens an account and deposits 1000.00 HNL;
 #   4. pays 400.00; the provider approves at once            -> 201 COMPLETED;
@@ -158,6 +159,15 @@ until health="$(curl --silent --fail --max-time 5 "${BASE_URL}/actuator/health/r
   sleep 2
 done
 pass "Ready: application started with the prod profile, database reachable"
+
+# The production profile hides what the application is made of (database, disk, paths):
+# health says UP or DOWN, and names its probe groups (liveness, readiness), nothing more.
+health="$(curl --silent --fail --max-time 5 "${BASE_URL}/actuator/health")"
+if [[ "$(jq -c 'del(.status, .groups)' <<< "${health}")" != "{}" ]]; then
+  echo "Health: ${health}"
+  fail "/actuator/health shows details in production"
+fi
+pass "Health shows no details"
 
 # ---- 2. Users ----------------------------------------------------------------------
 

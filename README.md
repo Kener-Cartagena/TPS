@@ -7,7 +7,7 @@ A backend platform for processing financial transactions — accounts, a
 double-entry ledger, internal transfers, payments through simulated providers,
 reversals, and reconciliation — built with **Java 25** and **Spring Boot 4**.
 
-> **Status: Phase 7 — reconciliation and operational reliability.** Deposits,
+> **Status: Phase 8 — advanced testing and security hardening.** Deposits,
 > withdrawals, transfers and payments move money through a transaction engine with a
 > controlled lifecycle, idempotent retries (`Idempotency-Key`: a retry never moves
 > money twice), account status and funds rules, and a fixed lock order that stays
@@ -20,8 +20,12 @@ reversals, and reconciliation — built with **Java 25** and **Spring Boot 4**.
 > person to resolve. Logins, denied access and administrative changes are kept in an
 > append-only audit trail. A completed operation is corrected by a reversal, never by
 > changing or deleting history, and every movement is a balanced, immutable entry in
-> a double-entry ledger, enforced by the application and by PostgreSQL itself. See
-> the [roadmap](#roadmap).
+> a double-entry ledger, enforced by the application and by PostgreSQL itself. Beyond
+> the cases written by hand, property-based and model-based tests check these rules
+> against thousands of random operations, failures are injected in the middle of
+> operations, the database is cut off and brought back, and the API is attacked by
+> tests and by OWASP ZAP; see [docs/testing.md](docs/testing.md). See the
+> [roadmap](#roadmap).
 >
 > TPS is a portfolio project. It uses simulated financial providers and is not
 > certified or intended to process real customer funds.
@@ -36,9 +40,9 @@ reversals, and reconciliation — built with **Java 25** and **Spring Boot 4**.
 | Architecture | Spring Modulith (module boundaries verified in tests) |
 | API docs | OpenAPI 3 with springdoc-openapi (Swagger UI) |
 | Database | PostgreSQL 18, Flyway migrations |
-| Testing | JUnit 5, Spring Boot Test, Spring Security Test, Testcontainers, JaCoCo (coverage) |
+| Testing | JUnit 6, Spring Boot Test, Spring Security Test, Testcontainers, jqwik (property-based), JaCoCo (coverage gate), PIT (mutation testing), k6 (performance) |
 | Build | Maven (wrapper included) |
-| Infrastructure | Docker, Docker Compose, GitHub Actions, CodeQL, Dependabot |
+| Infrastructure | Docker, Docker Compose, GitHub Actions, CodeQL, Trivy, OWASP ZAP, Dependabot |
 
 ## Architecture
 
@@ -76,6 +80,8 @@ and the REST rules in [docs/api-conventions.md](docs/api-conventions.md).
 │   ├── src/main/resources/
 │   │   ├── application*.yml   Configuration per profile (dev, prod)
 │   │   └── db/migration/      Flyway SQL migrations
+│   ├── src/test/java/    Tests (unit, property-based, integration, security, failure)
+│   ├── src/test/k6/      Performance baseline script (k6)
 │   └── Dockerfile        Multi-stage production image
 ├── docs/
 │   ├── PLAN.md           Development plan and phases
@@ -85,11 +91,12 @@ and the REST rules in [docs/api-conventions.md](docs/api-conventions.md).
 │   ├── transactions.md   Transaction engine: lifecycle, idempotency, concurrency
 │   ├── payments.md       Payments: holds, provider answers, retries, the simulator
 │   ├── reconciliation.md Reconciliation: statements, matching rules, discrepancies
+│   ├── testing.md        Testing strategy, invariants and their tests, known limitations
 │   ├── api/openapi.json  Reviewed snapshot of the API contract (checked in CI)
 │   └── adr/              Architecture Decision Records
 ├── .github/
 │   ├── workflows/        CI pipelines (GitHub Actions)
-│   ├── scripts/          Scripts used by the pipelines (migration and API guards, summary)
+│   ├── scripts/          Scripts used by the pipelines (guards, smoke test, scans, summaries)
 │   └── dependabot.yml    Automated dependency updates
 └── docker-compose.yml    Local environment (PostgreSQL + optional backend)
 ```
@@ -179,7 +186,9 @@ cd backend
 ```
 
 Tests start a real PostgreSQL instance with Testcontainers, so Docker must be
-running. No local database is required.
+running. No local database is required. The build fails if line coverage drops under
+90 % or branch coverage under 80 %. Mutation testing, the performance baseline and the
+security scan run separately: see [docs/testing.md](docs/testing.md#how-to-run-each-suite).
 
 ## Configuration
 
@@ -238,6 +247,16 @@ Every push and pull request to `main` or `develop` runs
 | **Migration guard** | Fails if a merged Flyway migration is modified, deleted or renamed, or if a new one is misnamed or out of order |
 | **API contract** | After *Build and test*: fails if the code changes the REST API without updating the reviewed OpenAPI snapshot [docs/api/openapi.json](docs/api/openapi.json) |
 | **Smoke test** | After *Build Docker image*: starts that image with PostgreSQL (`docker compose`, `prod` profile) and drives the real API — login, account, deposit, payments through the simulated provider (one completed by the background worker, one settled by reconciling the day with the provider's statement), balance |
+| **Image scan** | After *Build Docker image*: scans that image with Trivy, sends the findings to the *Security* tab, and fails on a CRITICAL vulnerability that has a fix |
+
+[Extended checks](.github/workflows/extended-checks.yml) are slower: they run every
+Monday, on demand, and on pull requests to `main` (a release), and are not required:
+
+| Job | What it checks |
+|---|---|
+| **Security scan (ZAP)** | Starts the production image and attacks the running API through its OpenAPI document, logged in; fails on a High risk alert |
+| **Performance baseline (k6)** | Steady load on deposits, transfers, payments and reads; latency per operation in the run summary; fails if one gets much slower |
+| **Mutation testing (PIT)** | How many deliberate bugs in the domain code the unit tests catch; reported per class, never failed on a score |
 
 [Release](.github/workflows/release.yml) runs when a version tag (`vX.Y.Z`) is pushed:
 it checks that the tag is on `main` and matches the backend version, builds the jar and
@@ -272,7 +291,7 @@ dependencies, GitHub Actions and Docker base images.
 | 5 | Internal transfers and reversals | ✅ Done |
 | 6 | Payment processing and simulated integrations | ✅ Done |
 | 7 | Reconciliation and operational reliability | ✅ Done |
-| 8 | Advanced testing and security hardening | Planned |
+| 8 | Advanced testing and security hardening | ✅ Done |
 | 9 | Deployment and portfolio presentation | Planned |
 | 10 | React + TypeScript dashboard | Planned |
 

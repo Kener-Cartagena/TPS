@@ -1,5 +1,7 @@
 target/
 .mvn/wrapper/maven-wrapper.jar
+# jqwik's record of the last failing tries, to replay them first on the next run (local).
+.jqwik-database
 !**/src/main/**/target/
 !**/src/test/**/target/
 

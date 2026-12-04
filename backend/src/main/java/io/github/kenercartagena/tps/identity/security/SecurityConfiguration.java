@@ -17,6 +17,9 @@ import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.firewall.HttpFirewall;
+import org.springframework.security.web.firewall.StrictHttpFirewall;
+import org.springframework.security.web.header.writers.CrossOriginResourcePolicyHeaderWriter.CrossOriginResourcePolicy;
 
 /**
  * HTTP security of the whole application (ADR 0005).
@@ -41,7 +44,8 @@ import org.springframework.security.web.SecurityFilterChain;
  * logging context of the request ({@link UserIdLoggingFilter}).
  *
  * <p>Spring Security's default response headers stay on: {@code X-Content-Type-Options},
- * {@code X-Frame-Options: DENY}, {@code Cache-Control: no-store}, HSTS on HTTPS.
+ * {@code X-Frame-Options: DENY}, {@code Cache-Control: no-store}, HSTS on HTTPS; and
+ * {@code Cross-Origin-Resource-Policy: same-origin} is added.
  *
  * <p>Spring Security 7 also publishes OAuth 2.0 Protected Resource Metadata (RFC 9728) at
  * {@code /.well-known/oauth-protected-resource}. It cannot be switched off, so it is
@@ -70,6 +74,10 @@ class SecurityConfiguration {
                 .logout(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Browsers may not load TPS responses into pages of other sites (as an image,
+                // a script...). Calls from a web client with CORS are not affected.
+                .headers(headers -> headers.crossOriginResourcePolicy(
+                        corp -> corp.policy(CrossOriginResourcePolicy.SAME_ORIGIN)))
                 .authorizeHttpRequests(requests -> requests
                         // Container error pages (e.g. a malformed URL rejected by Tomcat).
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
@@ -98,6 +106,25 @@ class SecurityConfiguration {
     @Bean
     AuthorizationEventPublisher authorizationEventPublisher(ApplicationEventPublisher publisher) {
         return new SpringAuthorizationEventPublisher(publisher);
+    }
+
+    /**
+     * Spring Security's firewall checks every request before any filter chain, the
+     * simulator's included. Its defaults already refuse suspicious URLs (encoded slashes,
+     * {@code ..}, NUL); here parameter names and values must not contain control
+     * characters either: no TPS parameter has them, and NUL, which PostgreSQL cannot store,
+     * would otherwise reach the database. A refused request gets {@code 400}.
+     */
+    @Bean
+    HttpFirewall httpFirewall() {
+        StrictHttpFirewall firewall = new StrictHttpFirewall();
+        firewall.setAllowedParameterNames(SecurityConfiguration::hasNoControlCharacters);
+        firewall.setAllowedParameterValues(SecurityConfiguration::hasNoControlCharacters);
+        return firewall;
+    }
+
+    private static boolean hasNoControlCharacters(String text) {
+        return text.codePoints().noneMatch(Character::isISOControl);
     }
 
     /**

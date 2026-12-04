@@ -72,4 +72,4 @@ grep '^~' <<< "${rows}" | cut -c2-
 grep -v '^~' <<< "${rows}"
 
 echo
-echo "_No minimum is enforced yet: a coverage gate is planned for Phase 8._"
+echo "_The build fails if the total drops under 90 % of lines or 80 % of branches (ADR 0012)._"

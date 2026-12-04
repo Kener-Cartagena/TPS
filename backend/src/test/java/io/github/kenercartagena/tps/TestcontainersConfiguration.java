@@ -11,6 +11,19 @@ import org.testcontainers.utility.DockerImageName;
  * {@link ServiceConnection}, so tests never depend on a locally installed database.
  *
  * <p>The image version must stay aligned with {@code docker-compose.yml}.
+ *
+ * <p>The container is a bean, so each Spring test context gets its own database. Spring
+ * caches contexts and reuses one for every test class configured the same way: an
+ * integration test uses exactly
+ * <pre>{@code
+ * @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+ * @AutoConfigureRestTestClient
+ * @Import(TestcontainersConfiguration.class)
+ * }</pre>
+ * and shares the one context (and database) of all the others. Anything else (other
+ * properties, a {@code @MockitoSpyBean}, another imported configuration) starts a new
+ * context and a new database: do it only when the test needs it, and say why
+ * (docs/testing.md, "Spring contexts").
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {

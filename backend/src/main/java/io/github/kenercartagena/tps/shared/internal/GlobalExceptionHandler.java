@@ -7,19 +7,23 @@ import io.github.kenercartagena.tps.shared.error.ConflictException;
 import io.github.kenercartagena.tps.shared.error.ErrorCode;
 import io.github.kenercartagena.tps.shared.error.ExternalServiceException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
+import io.github.kenercartagena.tps.shared.error.TooManyRequestsException;
 import io.github.kenercartagena.tps.shared.error.TpsException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.context.MessageSourceResolvable;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
@@ -30,6 +34,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.firewall.RequestRejectedException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.method.ParameterErrors;
 import org.springframework.validation.method.ParameterValidationResult;
@@ -41,6 +47,10 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
 /**
  * Translates every exception raised while handling a request into an
@@ -61,7 +71,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
  * </ul>
  *
  * <p>Unexpected exceptions return a generic {@code 500} without internal details;
- * the full stack trace is logged together with the request id.
+ * the full stack trace is logged together with the request id. No response ever contains
+ * a stack trace, an SQL statement or an exception message that was not written for clients.
  *
  * <p>Spring Security failures ({@code 401}/{@code 403}) also end here: the security
  * filter chain delegates them to this handler, so there is a single source of error
@@ -76,6 +87,9 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     static final String REQUEST_ID = "requestId";
     static final String TIMESTAMP = "timestamp";
     static final String ERRORS = "errors";
+
+    /** How long a client should wait before retrying when the database is unreachable. */
+    static final Duration DATABASE_RETRY_AFTER = Duration.ofSeconds(5);
 
     // ---- TPS business exceptions -------------------------------------------------
 
@@ -99,6 +113,16 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     ResponseEntity<Object> handleAuthenticationFailed(AuthenticationFailedException ex,
             WebRequest request) {
         return handleTpsException(ex, HttpStatus.UNAUTHORIZED, request);
+    }
+
+    /** The caller must wait: the response says for how long ({@code Retry-After}, in seconds). */
+    @ExceptionHandler(TooManyRequestsException.class)
+    ResponseEntity<Object> handleTooManyRequests(TooManyRequestsException ex, WebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage());
+        ex.getProperties().forEach(problem::setProperty);
+        problem.setProperty(CODE, ex.getErrorCode().code());
+        return handleExceptionInternal(ex, problem, retryAfter(ex.getRetryAfter()),
+                HttpStatus.TOO_MANY_REQUESTS, request);
     }
 
     @ExceptionHandler(ExternalServiceException.class)
@@ -135,7 +159,60 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, problem, new HttpHeaders(), HttpStatus.CONFLICT, request);
     }
 
+    /**
+     * The database cannot be reached: no connection could be obtained in time, or one broke
+     * while in use. The request's database transaction never committed, so nothing was
+     * saved and retrying with the same idempotency key is safe. A {@code 503} tells clients
+     * (and load balancers) that the problem is temporary, unlike a {@code 500}.
+     */
+    @ExceptionHandler({CannotCreateTransactionException.class, DataAccessResourceFailureException.class})
+    ResponseEntity<Object> handleDatabaseUnavailable(Exception ex, WebRequest request) {
+        log.error("Database unavailable: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "The service is temporarily unavailable. Nothing was saved; retry in a moment.");
+        problem.setProperty(CODE, CommonErrorCode.SERVICE_UNAVAILABLE.code());
+        return handleExceptionInternal(ex, problem, retryAfter(DATABASE_RETRY_AFTER),
+                HttpStatus.SERVICE_UNAVAILABLE, request);
+    }
+
+    /** Refused by {@link RequestBodyLimitFilter} before anything read the body. */
+    @ExceptionHandler(RequestBodyTooLargeException.class)
+    ResponseEntity<Object> handleRequestBodyTooLarge(RequestBodyTooLargeException ex, WebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE,
+                "The request body is larger than the %d bytes the API accepts.".formatted(ex.getMaxBytes()));
+        problem.setProperty(CODE, CommonErrorCode.PAYLOAD_TOO_LARGE.code());
+        return handleExceptionInternal(ex, problem, new HttpHeaders(), HttpStatus.CONTENT_TOO_LARGE, request);
+    }
+
     // ---- Spring Security ---------------------------------------------------------
+
+    /**
+     * Spring Security's firewall refused the request: a URL or parameter with characters
+     * TPS never accepts (e.g. control characters such as NUL). Which rule refused it is
+     * only logged.
+     */
+    @ExceptionHandler(RequestRejectedException.class)
+    ResponseEntity<Object> handleRequestRejected(RequestRejectedException ex, WebRequest request) {
+        log.info("Request rejected by the firewall: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "The request contains characters that are not allowed.");
+        problem.setProperty(CODE, CommonErrorCode.BAD_REQUEST.code());
+        return handleExceptionInternal(ex, problem, new HttpHeaders(), HttpStatus.BAD_REQUEST, request);
+    }
+
+    /**
+     * The query string cannot be parsed, e.g. a parameter without a name ({@code ?=}): Tomcat
+     * refuses it when the parameters are first read, which is while Spring MVC binds them.
+     * Found by the OWASP ZAP scan, where it was a {@code 500}.
+     */
+    @ExceptionHandler(InvalidParameterException.class)
+    ResponseEntity<Object> handleInvalidParameter(InvalidParameterException ex, WebRequest request) {
+        log.info("Malformed query string: {}", ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "The query string of the request is malformed.");
+        problem.setProperty(CODE, CommonErrorCode.BAD_REQUEST.code());
+        return handleExceptionInternal(ex, problem, new HttpHeaders(), HttpStatus.BAD_REQUEST, request);
+    }
 
     /**
      * Missing, malformed, expired or tampered credentials. The exception message is not
@@ -208,10 +285,26 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return validationFailed(ex, ex.getBody(), violations, headers, status, request);
     }
 
+    /**
+     * A body that is not JSON, or not the JSON this endpoint expects. A field the endpoint
+     * does not know is reported like a validation error, naming the field (bodies are
+     * strict, see {@link StrictJsonRequestBodies}); any other problem only says that the
+     * body could not be read: the parser's message describes Java types.
+     */
     @Override
     protected @Nullable ResponseEntity<Object> handleHttpMessageNotReadable(
             HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status,
             WebRequest request) {
+        if (ex.getCause() instanceof UnrecognizedPropertyException unknown) {
+            return validationFailed(ex, ProblemDetail.forStatus(status),
+                    List.of(new FieldViolation(pathOf(unknown), "is not a known field")), headers, status,
+                    request);
+        }
+        if (ex.getCause() instanceof InvalidFormatException invalid && invalid.getTargetType() == String.class) {
+            return validationFailed(ex, ProblemDetail.forStatus(status),
+                    List.of(new FieldViolation(pathOf(invalid), invalid.getOriginalMessage())), headers, status,
+                    request);
+        }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status,
                 "The request body is missing or is not valid JSON for this endpoint.");
         problem.setProperty(CODE, CommonErrorCode.MALFORMED_REQUEST.code());
@@ -279,10 +372,37 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             case 405 -> CommonErrorCode.METHOD_NOT_ALLOWED;
             case 406 -> CommonErrorCode.NOT_ACCEPTABLE;
             case 409 -> CommonErrorCode.CONFLICT;
+            case 413 -> CommonErrorCode.PAYLOAD_TOO_LARGE;
             case 415 -> CommonErrorCode.UNSUPPORTED_MEDIA_TYPE;
+            case 429 -> CommonErrorCode.RATE_LIMITED;
             case 500 -> CommonErrorCode.INTERNAL_ERROR;
+            case 503 -> CommonErrorCode.SERVICE_UNAVAILABLE;
             default -> CommonErrorCode.REQUEST_FAILED;
         };
+    }
+
+    /** {@code Retry-After} in whole seconds, rounded up (at least 1). */
+    private static HttpHeaders retryAfter(Duration wait) {
+        long seconds = Math.max(1, wait.toSeconds() + (wait.toNanosPart() > 0 ? 1 : 0));
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.RETRY_AFTER, Long.toString(seconds));
+        return headers;
+    }
+
+    /** The JSON path of a field, e.g. {@code beneficiary.name} or {@code lines[1].amount}. */
+    private static String pathOf(DatabindException ex) {
+        StringBuilder path = new StringBuilder();
+        for (JacksonException.Reference reference : ex.getPath()) {
+            if (reference.getPropertyName() != null) {
+                if (!path.isEmpty()) {
+                    path.append('.');
+                }
+                path.append(reference.getPropertyName());
+            } else if (reference.getIndex() >= 0) {
+                path.append('[').append(reference.getIndex()).append(']');
+            }
+        }
+        return path.toString();
     }
 
     private static FieldViolation toViolation(FieldError error) {
