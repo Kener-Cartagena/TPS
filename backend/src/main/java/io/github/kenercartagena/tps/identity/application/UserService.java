@@ -5,15 +5,18 @@ import io.github.kenercartagena.tps.identity.domain.User;
 import io.github.kenercartagena.tps.identity.domain.UserRepository;
 import io.github.kenercartagena.tps.identity.domain.UserStatus;
 import io.github.kenercartagena.tps.identity.domain.Usernames;
+import io.github.kenercartagena.tps.shared.audit.AuditEvent;
 import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
 import io.github.kenercartagena.tps.shared.error.ConflictException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -28,7 +31,8 @@ import org.springframework.transaction.annotation.Transactional;
  * caller is.
  *
  * <p>Security-relevant changes are logged with the ids of the actor and the target user
- * (never passwords or hashes). A persistent audit trail is added in the audit phase.
+ * (never passwords or hashes), and recorded in the audit trail ({@link IdentityAuditAction})
+ * in the same database transaction.
  */
 @Service
 @Transactional
@@ -39,11 +43,14 @@ public class UserService {
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
-    UserService(UserRepository users, PasswordEncoder passwordEncoder, Clock clock) {
+    UserService(UserRepository users, PasswordEncoder passwordEncoder, Clock clock,
+            ApplicationEventPublisher events) {
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
+        this.events = events;
     }
 
     // ---- Queries -------------------------------------------------------------------
@@ -92,6 +99,8 @@ public class UserService {
 
         log.info("User {} created by {} with role {}", user.getId(), actorOrSystem(actorId),
                 user.getRole());
+        events.publishEvent(AuditEvent.of(IdentityAuditAction.USER_CREATED, user.getId(), actorId,
+                Map.of("username", user.getUsername(), "role", user.getRole().name())));
         return UserView.of(user, now);
     }
 
@@ -109,6 +118,8 @@ public class UserService {
         Instant now = clock.instant();
         user.changeRole(newRole, now);
         log.info("Role of user {} changed from {} to {} by {}", userId, previous, newRole, actorId);
+        events.publishEvent(AuditEvent.of(IdentityAuditAction.USER_ROLE_CHANGED, userId, actorId,
+                Map.of("from", previous.name(), "to", newRole.name())));
         return UserView.of(user, now);
     }
 
@@ -116,6 +127,7 @@ public class UserService {
     public UserView changeStatus(UUID userId, UserStatus newStatus, UUID actorId) {
         rejectSelfModification(userId, actorId);
         User user = find(userId);
+        UserStatus previous = user.getStatus();
         Instant now = clock.instant();
 
         switch (newStatus) {
@@ -128,6 +140,8 @@ public class UserService {
             }
         }
         log.info("Status of user {} set to {} by {}", userId, newStatus, actorId);
+        events.publishEvent(AuditEvent.of(IdentityAuditAction.USER_STATUS_CHANGED, userId, actorId,
+                Map.of("from", previous.name(), "to", newStatus.name())));
         return UserView.of(user, now);
     }
 
@@ -145,6 +159,7 @@ public class UserService {
 
         user.changePassword(passwordEncoder.encode(newPassword), clock.instant());
         log.info("User {} changed their password", userId);
+        events.publishEvent(AuditEvent.of(IdentityAuditAction.PASSWORD_CHANGED, userId, userId));
     }
 
     // ---- Rules ---------------------------------------------------------------------

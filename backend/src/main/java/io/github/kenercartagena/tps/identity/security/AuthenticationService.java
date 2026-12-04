@@ -9,6 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
@@ -24,7 +26,8 @@ import org.springframework.stereotype.Service;
  * user does not exist, so response times do not reveal valid usernames.
  *
  * <p>Every failure returns the same {@code 401 INVALID_CREDENTIALS}, whatever the reason
- * (unknown user, wrong password, locked, disabled). The reason is only logged.
+ * (unknown user, wrong password, locked, disabled). The reason is only logged and
+ * recorded in the audit trail, never returned.
  *
  * <p>Not {@code @Transactional} on purpose: see {@link LoginAttemptTracker}.
  */
@@ -62,12 +65,21 @@ public class AuthenticationService {
         } catch (AuthenticationException ex) {
             // LockedException, DisabledException, ...
             log.info("Login rejected: {}", ex.getClass().getSimpleName());
+            loginAttempts.recordRefusal(normalized, refusalReason(ex));
             throw invalidCredentials();
         }
 
         loginAttempts.recordSuccess(user.userId());
         log.info("User {} logged in", user.userId());
         return tokenIssuer.issue(user.userId(), user.getUsername(), user.role());
+    }
+
+    private static String refusalReason(AuthenticationException ex) {
+        return switch (ex) {
+            case LockedException _ -> "LOCKED";
+            case DisabledException _ -> "DISABLED";
+            default -> "REFUSED";
+        };
     }
 
     private static AuthenticationFailedException invalidCredentials() {

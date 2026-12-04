@@ -21,7 +21,8 @@
  * </ul>
  */
 @ApplicationModule(displayName = "Accounts",
-        allowedDependencies = {"ledger", "identity", "shared :: error", "shared :: money", "shared :: web"})
+        allowedDependencies = {"ledger", "identity", "shared :: audit", "shared :: error", "shared :: money",
+                "shared :: web"})
 package io.github.kenercartagena.tps.accounts;
 
 import org.springframework.modulith.ApplicationModule;
