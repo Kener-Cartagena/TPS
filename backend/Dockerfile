@@ -19,6 +19,10 @@ RUN ./mvnw -B -ntp package -DskipTests \
 FROM eclipse-temurin:25-jre-alpine
 WORKDIR /app
 
+# Security fixes Alpine published after the base image was built (the Image scan job
+# found OpenSSL and BusyBox ones). The layer is rebuilt whenever the base image changes.
+RUN apk upgrade --no-cache
+
 # Run as an unprivileged user, never as root.
 RUN addgroup -S tps && adduser -S tps -G tps
 USER tps
