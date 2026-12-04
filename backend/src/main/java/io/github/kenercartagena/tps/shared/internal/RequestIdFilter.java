@@ -1,5 +1,6 @@
 package io.github.kenercartagena.tps.shared.internal;
 
+import io.github.kenercartagena.tps.shared.web.RequestContext;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -31,7 +32,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 class RequestIdFilter extends OncePerRequestFilter {
 
     static final String HEADER = "X-Request-Id";
-    static final String MDC_KEY = "requestId";
+    static final String MDC_KEY = RequestContext.REQUEST_ID;
 
     /** Keeps the id stable when the same request is dispatched again (e.g. to /error). */
     private static final String ATTRIBUTE = RequestIdFilter.class.getName() + ".requestId";
