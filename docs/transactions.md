@@ -44,6 +44,58 @@ never deleted, and what was asked never changes.
 | `REVERSAL` | goes back the way a completed deposit, withdrawal or transfer came | the original's entry with debits and credits swapped |
 | `PAYMENT` | leaves the source account to a beneficiary outside TPS, through a provider | when the provider pays: debit the customer account, credit `SETTLEMENT-<currency>` |
 
+### Sequence: a transfer, and its retry
+
+What happens between the client and the database, in order. A deposit or a withdrawal is
+the same with one customer account; a reversal adds one step (below).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client as Client (operator)
+    participant API as TransferController
+    participant Engine as TransactionEngine
+    participant Accounts as accounts module
+    participant Ledger as ledger module
+    participant DB as PostgreSQL
+
+    Client->>API: POST /api/v1/transfers<br/>Idempotency-Key: k1, {A → B, 300.00 HNL}
+    API->>Engine: submit(transfer, k1, user)
+    Engine->>DB: find transaction (user, k1)
+    DB-->>Engine: none: a new operation
+    Note over Engine,DB: ONE database transaction from here to the commit (lock_timeout 5 s)
+    Engine->>Accounts: lockForOperation(A, B)
+    Accounts->>DB: SELECT accounts FOR SHARE (ascending id)
+    Engine->>DB: INSERT transaction CREATED (unique user + key)
+    Engine->>Engine: PROCESSING: status, currency, A ≠ B
+    Engine->>Ledger: lockForPosting(ledger accounts of A and B)
+    Ledger->>DB: SELECT ledger accounts FOR UPDATE (ascending id)
+    alt A has the funds
+        Engine->>Ledger: post journal entry (debit A, credit B)
+        Ledger->>DB: INSERT entry + postings, UPDATE balances
+        Note over DB: deferred trigger: debits = credits
+        Engine->>DB: transaction COMPLETED + status history
+        DB-->>Engine: commit
+        Engine-->>API: COMPLETED
+        API-->>Client: 201 Created, Location: /transactions/{id}
+    else not enough funds
+        Engine->>DB: transaction REJECTED (INSUFFICIENT_FUNDS) + status history
+        DB-->>Engine: commit (nothing posted)
+        API-->>Client: 422 INSUFFICIENT_FUNDS, transactionId
+    end
+
+    Client->>API: the same request again (a timeout made the client unsure)
+    API->>Engine: submit(transfer, k1, user)
+    Engine->>DB: find transaction (user, k1)
+    DB-->>Engine: found, same fingerprint (SHA-256)
+    API-->>Client: the first response again + Idempotent-Replayed: true
+```
+
+A **reversal** follows the same path with one more lock: after its accounts, it locks the
+original transaction (`SELECT ... FOR UPDATE`), checks that it is a completed deposit,
+withdrawal or transfer not reversed yet, posts the opposite journal entry, and marks the
+original `REVERSED` in the same database transaction.
+
 ## Lifecycle
 
 ```

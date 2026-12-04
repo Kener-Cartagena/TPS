@@ -31,6 +31,35 @@ person to resolve. The reasoning behind these choices is in
         every discrepancy stays OPEN until a person resolves it
 ```
 
+### Sequence: a payment whose answer was lost
+
+Scenario `…9007` of the simulator: the provider pays, but every answer to TPS is lost, so
+TPS keeps the money on hold. The provider's statement of the day is what settles it.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Operator
+    participant Rec as ReconciliationService
+    participant DB as PostgreSQL
+    participant Provider as Payment provider (simulator)
+    participant Payments as payments module
+
+    Operator->>Rec: POST /api/v1/reconciliation/runs {"date": "2026-12-04"}
+    Rec->>DB: INSERT run RUNNING (one per provider and day)
+    Rec->>Provider: GET /statements/2026-12-04 (X-Api-Key)
+    Provider-->>Rec: lines: reference, amount, status APPROVED, …
+    Rec->>Payments: TPS's payments of that day
+    Payments-->>Rec: the payment, PENDING (retries exhausted or not)
+    Rec->>Rec: compare reference by reference
+    Note over Rec: PENDING in TPS, APPROVED in the statement → SETTLED_FROM_STATEMENT
+    Rec->>Payments: apply APPROVED, as if the provider had answered
+    Payments->>DB: journal entry, hold CAPTURED, transaction COMPLETED
+    Rec->>DB: statement lines, one item per reference, counts, run COMPLETED
+    Note over Rec,DB: other differences (missing, duplicated, another amount or status) stay OPEN for a person
+    Rec-->>Operator: 201 Created, the run with its counts
+```
+
 ## Results
 
 Each payment reference gets exactly one result (`outcome`), and a `reviewStatus`:

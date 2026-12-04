@@ -36,6 +36,8 @@ reasoning behind it is recorded in
    baseline (k6)* and *Mutation testing (PIT)*. They are not required (they also
    run on a schedule, with no pull request to block), so a red one is a decision
    for a person: fix it first, or explain in the pull request why it can wait.
+   The **Docs check** workflow (*Docs links*) checks the links and anchors between
+   the documents; it is not required, but a broken link is fixed before merging.
 6. When a phase is complete, release it:
    1. On a `release/vX.Y.Z` branch from `develop`, set the version in
       `backend/pom.xml` to `X.Y.Z` (without `-SNAPSHOT`) and merge it into
@@ -50,8 +52,15 @@ reasoning behind it is recorded in
       The tag starts the **Release** workflow: it checks that the tag is on `main`
       and matches the version in `backend/pom.xml`, builds the jar, and publishes
       the GitHub Release with notes generated from the merged pull requests, the
-      jar and the OpenAPI document. For a tag pushed earlier, run it by hand:
-      **Actions → Release → Run workflow**, with the tag.
+      jar and the OpenAPI document. It then publishes the Docker image
+      `ghcr.io/kener-cartagena/tps-backend:X.Y.Z` (scanned, with a provenance
+      attestation) and deploys it to the public demo through the **Deploy**
+      workflow, which waits for the new version and runs the demo scenarios
+      against it. For a tag pushed earlier, run it by hand: **Actions → Release →
+      Run workflow**, with the tag (a manual run publishes but does not deploy).
+      To deploy or roll back to any published version: **Actions → Deploy → Run
+      workflow**. The demo itself is set up once, by hand:
+      [docs/deployment.md](docs/deployment.md).
    4. The next phase starts by bumping `develop` to the next
       `-SNAPSHOT` version (e.g. `0.6.0-SNAPSHOT`), in its first commit.
 

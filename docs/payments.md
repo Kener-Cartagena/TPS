@@ -38,6 +38,53 @@ plus a payment record in the payments module (who is paid, through which provide
 it answered, when to ask again). Both share the same id, which is also the payment's
 reference at the provider.
 
+### Sequence: a payment the provider decides later
+
+The provider is called between two database transactions, never inside one: a slow
+provider never keeps a lock, and a crash in between leaves the money on hold, never lost.
+This is scenario `…9002` of the simulator (pending first, then approved).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Client as Client (operator)
+    participant Pay as PaymentService
+    participant Engine as transactions module
+    participant DB as PostgreSQL
+    participant Provider as Payment provider (simulator)
+    participant Worker as PaymentWorker
+
+    Client->>Pay: POST /api/v1/payments<br/>Idempotency-Key: k2, {from A, 150.00 HNL, beneficiary …9002}
+    Pay->>Engine: submit PAYMENT (k2)
+    Note over Engine,DB: database transaction ①
+    Engine->>DB: lock A, check the rules, available balance (balance − holds)
+    Engine->>DB: INSERT hold 150.00 ACTIVE, transaction PENDING, payment record
+    DB-->>Engine: commit
+    Pay->>Provider: POST /payments {reference = transaction id} (timeouts 1 s / 3 s)
+    Provider-->>Pay: 202 PENDING
+    Note over Pay,DB: database transaction ③
+    Pay->>DB: record attempt 1, schedule attempt 2 (backoff + jitter)
+    Pay-->>Client: 202 Accepted, PENDING, Location: /payments/{id}
+
+    loop every second
+        Worker->>DB: payments due: SELECT … FOR UPDATE SKIP LOCKED
+    end
+    Worker->>Provider: POST /payments {the SAME reference}
+    Provider-->>Worker: 201 APPROVED
+    Note over Worker,DB: database transaction ③ again
+    Worker->>DB: lock A, its transaction, the ledger accounts, the payment
+    Worker->>DB: journal entry (debit A, credit SETTLEMENT-HNL), hold CAPTURED
+    Worker->>DB: transaction COMPLETED, attempt 2 recorded
+    DB-->>Worker: commit
+
+    Client->>Pay: GET /api/v1/payments/{id}
+    Pay-->>Client: 200 COMPLETED, attempts: 2
+```
+
+If the provider never gives a final answer, the payment stays `PENDING` with its money on
+hold after the last retry, and the daily reconciliation settles it from the provider's
+statement ([reconciliation.md](reconciliation.md)).
+
 ## Lifecycle and responses
 
 | Status | Meaning | Response to `POST` (and to any retry with the same key) |
