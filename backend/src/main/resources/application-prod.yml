@@ -12,6 +12,10 @@
 # TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME and TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD
 # to create the first administrator; they are ignored once users exist.
 
+server:
+  # Hosting platforms (e.g. Render) say which port to listen on through PORT.
+  port: ${PORT:8080}
+
 logging:
   # One JSON object per line (Elastic Common Schema), ready for log platforms.
   # MDC values such as requestId are included automatically.
