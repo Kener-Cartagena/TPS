@@ -14,7 +14,17 @@ public enum PaymentsErrorCode implements ErrorCode {
     /** 422: the provider declined the payment; the reason is in {@code providerCode}. */
     PAYMENT_DECLINED,
     /** 502: the provider will not process the payment, for a technical reason. */
-    PAYMENT_PROVIDER_FAILED;
+    PAYMENT_PROVIDER_FAILED,
+    /**
+     * Why a payment failed when reconciliation confirmed that the provider never received
+     * it: its money was released (never returned by the API as an error).
+     */
+    PAYMENT_NOT_PROCESSED,
+    /**
+     * 422: the money of the payment cannot be released: it is not pending, or the provider
+     * is still being asked about it.
+     */
+    PAYMENT_NOT_RELEASABLE;
 
     @Override
     public String code() {

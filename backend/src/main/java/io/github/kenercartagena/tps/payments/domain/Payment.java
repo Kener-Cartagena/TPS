@@ -132,6 +132,24 @@ public class Payment {
         this.updatedAt = now;
     }
 
+    /**
+     * The payment got its final answer from the provider's statement instead of a call:
+     * keeps what the statement says about it, and the provider is not asked again.
+     *
+     * @param providerReference the provider's id of the payment, if it is not known yet
+     * @param providerCode      the provider's reason, for a decline or a failure
+     */
+    public void settleFromStatement(@Nullable String providerReference, @Nullable String providerCode,
+            Instant now) {
+        if (this.providerReference == null && providerReference != null) {
+            this.providerReference = providerReference;
+        }
+        if (providerCode != null) {
+            this.providerCode = providerCode;
+        }
+        finish(now);
+    }
+
     public UUID getTransactionId() {
         return transactionId;
     }

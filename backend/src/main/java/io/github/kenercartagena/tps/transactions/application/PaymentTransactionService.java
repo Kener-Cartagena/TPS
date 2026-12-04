@@ -16,6 +16,8 @@ import io.github.kenercartagena.tps.transactions.domain.TransactionRepository;
 import io.github.kenercartagena.tps.transactions.domain.TransactionStatusChangeRepository;
 import io.github.kenercartagena.tps.transactions.domain.TransactionType;
 import java.time.Clock;
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -92,6 +94,15 @@ class PaymentTransactionService implements PaymentTransactions {
             throw TransactionQueries.notFound(transactionId);
         }
         return viewOf(transaction);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PaymentTransaction> getAll(Collection<UUID> transactionIds) {
+        return transactions.findAllById(transactionIds).stream()
+                .filter(transaction -> transaction.getType() == TransactionType.PAYMENT)
+                .map(PaymentTransactionService::viewOf)
+                .toList();
     }
 
     @Override

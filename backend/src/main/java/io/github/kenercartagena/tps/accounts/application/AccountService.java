@@ -13,14 +13,17 @@ import io.github.kenercartagena.tps.accounts.domain.HoldStatus;
 import io.github.kenercartagena.tps.ledger.Ledger;
 import io.github.kenercartagena.tps.ledger.LedgerAccountType;
 import io.github.kenercartagena.tps.ledger.NewLedgerAccount;
+import io.github.kenercartagena.tps.shared.audit.AuditEvent;
 import io.github.kenercartagena.tps.shared.error.BusinessRuleViolationException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
 import io.github.kenercartagena.tps.shared.money.Money;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -49,16 +52,18 @@ public class AccountService {
     private final AccountHoldRepository holds;
     private final Ledger ledger;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     AccountService(AccountRepository accounts, AccountHolderRepository holders,
             AccountStatusChangeRepository statusChanges, AccountHoldRepository holds, Ledger ledger,
-            Clock clock) {
+            Clock clock, ApplicationEventPublisher events) {
         this.accounts = accounts;
         this.holders = holders;
         this.statusChanges = statusChanges;
         this.holds = holds;
         this.ledger = ledger;
         this.clock = clock;
+        this.events = events;
     }
 
     // ---- Commands ------------------------------------------------------------------
@@ -80,6 +85,10 @@ public class AccountService {
 
         log.info("Account {} ({} {}) opened for holder {} by {}", account.getId(),
                 account.getType(), account.getCurrency(), account.getHolderId(), actorId);
+        events.publishEvent(AuditEvent.of(AccountsAuditAction.ACCOUNT_OPENED, account.getId(), actorId,
+                Map.of("accountNumber", account.getAccountNumber().value(), "holderId",
+                        account.getHolderId().toString(), "type", account.getType().name(),
+                        "currency", account.getCurrency().name())));
         return AccountView.of(account);
     }
 
@@ -104,6 +113,8 @@ public class AccountService {
         statusChanges.save(account.changeStatus(target, reason, actorId, clock.instant()));
         log.info("Status of account {} changed from {} to {} by {}", accountId, previous, target,
                 actorId);
+        events.publishEvent(AuditEvent.of(AccountsAuditAction.ACCOUNT_STATUS_CHANGED, accountId, actorId,
+                Map.of("from", previous.name(), "to", target.name(), "reason", reason)));
         return AccountView.of(account);
     }
 

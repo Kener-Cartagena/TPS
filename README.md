@@ -7,17 +7,21 @@ A backend platform for processing financial transactions — accounts, a
 double-entry ledger, internal transfers, payments through simulated providers,
 reversals, and reconciliation — built with **Java 25** and **Spring Boot 4**.
 
-> **Status: Phase 6 — payments through a simulated provider.** Deposits,
+> **Status: Phase 7 — reconciliation and operational reliability.** Deposits,
 > withdrawals, transfers and payments move money through a transaction engine with a
 > controlled lifecycle, idempotent retries (`Idempotency-Key`: a retry never moves
 > money twice), account status and funds rules, and a fixed lock order that stays
 > correct under concurrency. Payments go to a provider over HTTP, never inside a
 > database transaction: their money is held while the provider decides, and a
 > timeout or provider error never releases it — TPS asks again, with backoff, until
-> it gets a final answer. A completed operation is corrected by a reversal, never by
+> it gets a final answer. Every day TPS reconciles its payments with the provider's
+> statement: it settles the payments whose answer was lost, and reports every
+> difference (missing, duplicated, another amount, a contradicting status) for a
+> person to resolve. Logins, denied access and administrative changes are kept in an
+> append-only audit trail. A completed operation is corrected by a reversal, never by
 > changing or deleting history, and every movement is a balanced, immutable entry in
-> a double-entry ledger, enforced by the application and by PostgreSQL itself.
-> Reconciliation with the provider comes in Phase 7. See the [roadmap](#roadmap).
+> a double-entry ledger, enforced by the application and by PostgreSQL itself. See
+> the [roadmap](#roadmap).
 >
 > TPS is a portfolio project. It uses simulated financial providers and is not
 > certified or intended to process real customer funds.
@@ -45,18 +49,21 @@ fails the build if a module uses another module's internals.
 
 | Module | Responsibility |
 |---|---|
-| `shared` | Cross-cutting building blocks: error categories and codes, API base paths, global error handling, request id logging, clock, OpenAPI metadata |
+| `shared` | Cross-cutting building blocks: error categories and codes, API base paths, the audit event, global error handling, request id logging, clock, OpenAPI metadata |
 | `identity` | Users, login (JWT), roles and permissions, account lockout — see [docs/security.md](docs/security.md) |
 | `ledger` | General ledger: double-entry journal entries, balances, running balances, verification — see [docs/ledger.md](docs/ledger.md) |
 | `accounts` | Account holders (DNI, RTN, passport), customer accounts with check-digit numbers, status and its history |
 | `transactions` | Transaction engine: deposits, withdrawals, transfers, reversals and the money of payments, idempotency keys, lifecycle and status history — see [docs/transactions.md](docs/transactions.md) |
 | `payments` | Payments to beneficiaries outside TPS: the provider port and its HTTP adapter, attempts, retries with backoff, background worker — see [docs/payments.md](docs/payments.md) |
-| `simulator` | A simulated payment provider (`/simulator/v1`), with its own API key and scenarios chosen by the beneficiary account; depends on no module |
+| `reconciliation` | Daily reconciliation of payments with the provider's statement: matching rules, settling payments from the statement, discrepancies and their resolution, run history — see [docs/reconciliation.md](docs/reconciliation.md) |
+| `audit` | The append-only audit trail: stores the audit events other modules publish, read by auditors — see [docs/security.md](docs/security.md#audit-trail) |
+| `simulator` | A simulated payment provider (`/simulator/v1`): payments and a daily statement, with its own API key and scenarios chosen by the beneficiary account; depends on no module |
 
-Dependencies only go one way: `payments → transactions → accounts → ledger →
-shared`, and every business module uses `identity` only for its permission names.
-The simulator is a stand-in for a system outside TPS: nothing depends on it, and it
-depends on nothing. Business modules (reconciliation, ...) are added phase by phase.
+Dependencies only go one way: `reconciliation → payments → transactions → accounts →
+ledger → shared`, and every business module uses `identity` only for its permission
+names. Modules report what is worth auditing by publishing an event; the `audit` module
+stores it, and nothing depends on it. The simulator is a stand-in for a system outside
+TPS: nothing depends on it, and it depends on nothing.
 Architectural decisions are documented as ADRs in [docs/adr](docs/adr/README.md),
 and the REST rules in [docs/api-conventions.md](docs/api-conventions.md).
 
@@ -76,6 +83,8 @@ and the REST rules in [docs/api-conventions.md](docs/api-conventions.md).
 │   ├── security.md       Security model: roles, permissions, authentication
 │   ├── ledger.md         Accounts and ledger: double entry, rules, endpoints
 │   ├── transactions.md   Transaction engine: lifecycle, idempotency, concurrency
+│   ├── payments.md       Payments: holds, provider answers, retries, the simulator
+│   ├── reconciliation.md Reconciliation: statements, matching rules, discrepancies
 │   ├── api/openapi.json  Reviewed snapshot of the API contract (checked in CI)
 │   └── adr/              Architecture Decision Records
 ├── .github/
@@ -140,7 +149,9 @@ accounts, create an `OPERATOR` (and an `AUDITOR` to read the ledger) with
 [docs/ledger.md](docs/ledger.md#example-open-an-account-as-an-operator); to move
 money, [docs/transactions.md](docs/transactions.md#example-a-deposit-and-its-retry-as-an-operator)
 (and [a transfer and its reversal](docs/transactions.md#example-a-transfer-and-its-reversal),
-or [a payment whose answer arrives too late](docs/payments.md#example-a-payment-whose-answer-arrives-too-late-as-an-operator)).
+or [a payment whose answer arrives too late](docs/payments.md#example-a-payment-whose-answer-arrives-too-late-as-an-operator));
+to reconcile, [docs/reconciliation.md](docs/reconciliation.md#example-release-a-payment-the-provider-never-received).
+Auditors read the audit trail at `GET /api/v1/audit-events`.
 
 ### Run everything in containers
 
@@ -174,7 +185,7 @@ running. No local database is required.
 
 | Profile | When | Database connection | Logs |
 |---|---|---|---|
-| `dev` (default) | Local development | Local Docker PostgreSQL (defaults in `application-dev.yml`) | Plain text, with request id |
+| `dev` (default) | Local development | Local Docker PostgreSQL (defaults in `application-dev.yml`) | Plain text, with request id and user id |
 | `prod` | Docker image, deployments | Required environment variables, no defaults | JSON (Elastic Common Schema) |
 
 Environment variables for deployments (`prod` profile):
@@ -184,11 +195,12 @@ Environment variables for deployments (`prod` profile):
 | `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | Yes | Database connection (Spring Boot standard) |
 | `TPS_SECURITY_JWT_SECRET` | Yes | Token signing key, Base64, at least 32 bytes (`openssl rand -base64 32`) |
 | `TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME`, `TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD` | First start only | Creates the first administrator when the database has no users |
-| `TPS_PAYMENTS_PROVIDER_API_KEY`, `TPS_SIMULATOR_API_KEY` | Yes | The key TPS presents to the payment provider, and the key the simulated provider expects (the same value) |
+| `TPS_PAYMENTS_PROVIDER_API_KEY`, `TPS_SIMULATOR_API_KEY` | Yes | The key TPS presents to the payment provider (for payments and statements), and the key the simulated provider expects (the same value) |
 
 The application refuses to start if a required value is missing. All security
 settings: [docs/security.md](docs/security.md#configuration); payment settings:
-[docs/payments.md](docs/payments.md#configuration).
+[docs/payments.md](docs/payments.md#configuration); reconciliation settings:
+[docs/reconciliation.md](docs/reconciliation.md#configuration).
 
 ## API conventions
 
@@ -225,7 +237,12 @@ Every push and pull request to `main` or `develop` runs
 | **Build Docker image** | Builds the production image from `backend/Dockerfile` (not published) |
 | **Migration guard** | Fails if a merged Flyway migration is modified, deleted or renamed, or if a new one is misnamed or out of order |
 | **API contract** | After *Build and test*: fails if the code changes the REST API without updating the reviewed OpenAPI snapshot [docs/api/openapi.json](docs/api/openapi.json) |
-| **Smoke test** | After *Build Docker image*: starts that image with PostgreSQL (`docker compose`, `prod` profile) and drives the real API — login, account, deposit, payments through the simulated provider (one completed by the background worker), balance |
+| **Smoke test** | After *Build Docker image*: starts that image with PostgreSQL (`docker compose`, `prod` profile) and drives the real API — login, account, deposit, payments through the simulated provider (one completed by the background worker, one settled by reconciling the day with the provider's statement), balance |
+
+[Release](.github/workflows/release.yml) runs when a version tag (`vX.Y.Z`) is pushed:
+it checks that the tag is on `main` and matches the backend version, builds the jar and
+publishes the [GitHub Release](https://github.com/Kener-Cartagena/TPS/releases) with
+generated notes, the jar and the OpenAPI document.
 
 [Branch policy](.github/workflows/branch-policy.yml) runs on every pull request:
 **Branch policy** fails if a pull request into `main` does not come from
@@ -254,7 +271,7 @@ dependencies, GitHub Actions and Docker base images.
 | 4 | Transaction processing engine | ✅ Done |
 | 5 | Internal transfers and reversals | ✅ Done |
 | 6 | Payment processing and simulated integrations | ✅ Done |
-| 7 | Reconciliation and operational reliability | Planned |
+| 7 | Reconciliation and operational reliability | ✅ Done |
 | 8 | Advanced testing and security hardening | Planned |
 | 9 | Deployment and portfolio presentation | Planned |
 | 10 | React + TypeScript dashboard | Planned |

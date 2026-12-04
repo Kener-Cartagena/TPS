@@ -12,10 +12,13 @@ import org.junit.jupiter.api.Test;
  */
 class RoleTests {
 
-    /** Every permission that moves money. */
+    /**
+     * Every permission that moves money; reconciling does too (it settles pending payments
+     * and can release their money).
+     */
     private static final List<String> MONEY_MOVEMENTS = List.of(Permissions.DEPOSIT_EXECUTE,
             Permissions.WITHDRAWAL_EXECUTE, Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE,
-            Permissions.PAYMENT_EXECUTE);
+            Permissions.PAYMENT_EXECUTE, Permissions.RECONCILIATION_RUN);
 
     @Test
     void systemAdminManagesUsersButHasNoFinancialPermissions() {
@@ -28,14 +31,15 @@ class RoleTests {
         assertThat(Role.OPERATOR.permissions()).containsExactlyInAnyOrder(
                 Permissions.ACCOUNT_READ, Permissions.ACCOUNT_MANAGE, Permissions.TRANSACTION_READ,
                 Permissions.DEPOSIT_EXECUTE, Permissions.WITHDRAWAL_EXECUTE,
-                Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE, Permissions.PAYMENT_EXECUTE);
+                Permissions.TRANSFER_EXECUTE, Permissions.REVERSAL_EXECUTE, Permissions.PAYMENT_EXECUTE,
+                Permissions.RECONCILIATION_RUN, Permissions.RECONCILIATION_READ);
     }
 
     @Test
     void auditorCanOnlyRead() {
         assertThat(Role.AUDITOR.permissions()).containsExactlyInAnyOrder(
                 Permissions.USER_READ, Permissions.ACCOUNT_READ, Permissions.LEDGER_READ,
-                Permissions.TRANSACTION_READ);
+                Permissions.TRANSACTION_READ, Permissions.RECONCILIATION_READ, Permissions.AUDIT_READ);
     }
 
     @Test
@@ -73,6 +77,16 @@ class RoleTests {
     @Test
     void theAuditorNeverMovesMoney() {
         assertThat(Role.AUDITOR.permissions()).doesNotContainAnyElementsOf(MONEY_MOVEMENTS);
+    }
+
+    /** The audit trail watches everyone, operators and administrators included: only auditors read it. */
+    @Test
+    void onlyTheAuditorReadsTheAuditTrail() {
+        for (Role role : Role.values()) {
+            assertThat(role.permissions().contains(Permissions.AUDIT_READ))
+                    .as("%s reads the audit trail", role)
+                    .isEqualTo(role == Role.AUDITOR);
+        }
     }
 
     /** The ledger is the auditor's view of the books; operators work through accounts. */

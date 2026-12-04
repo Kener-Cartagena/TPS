@@ -188,6 +188,41 @@
         },
         "type" : "object"
       },
+      "AuditEventView" : {
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "actorId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "details" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "occurredAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "requestId" : {
+            "type" : "string"
+          },
+          "resourceId" : {
+            "type" : "string"
+          },
+          "resourceType" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Beneficiary" : {
         "properties" : {
           "accountNumber" : {
@@ -329,6 +364,89 @@
             "type" : "string"
           },
           "totalDebits" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ItemView" : {
+        "properties" : {
+          "businessDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "createdAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "detail" : {
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "outcome" : {
+            "enum" : [ "MATCHED", "SETTLED_FROM_STATEMENT", "PENDING_AT_PROVIDER", "MISSING_AT_PROVIDER", "MISSING_IN_TPS", "AMOUNT_MISMATCH", "STATUS_MISMATCH", "DUPLICATE_AT_PROVIDER" ],
+            "type" : "string"
+          },
+          "paymentId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "providerAmount" : {
+            "type" : "string"
+          },
+          "providerCurrency" : {
+            "type" : "string"
+          },
+          "providerPaymentId" : {
+            "type" : "string"
+          },
+          "providerStatus" : {
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "resolution" : {
+            "enum" : [ "ACKNOWLEDGED", "PAYMENT_RELEASED" ],
+            "type" : "string"
+          },
+          "resolutionCarriedFrom" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "resolutionNote" : {
+            "type" : "string"
+          },
+          "resolvedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "resolvedBy" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "reviewStatus" : {
+            "enum" : [ "NOT_REQUIRED", "OPEN", "RESOLVED" ],
+            "type" : "string"
+          },
+          "runId" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "statementLines" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "tpsAmount" : {
+            "type" : "string"
+          },
+          "tpsCurrency" : {
+            "type" : "string"
+          },
+          "tpsStatus" : {
             "type" : "string"
           }
         },
@@ -627,6 +745,36 @@
         "required" : [ "content", "page" ],
         "type" : "object"
       },
+      "PagedModelAuditEventView" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/AuditEventView"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ],
+        "type" : "object"
+      },
+      "PagedModelItemView" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ItemView"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ],
+        "type" : "object"
+      },
       "PagedModelLedgerAccountView" : {
         "properties" : {
           "content" : {
@@ -662,6 +810,36 @@
           "content" : {
             "items" : {
               "$ref" : "#/components/schemas/PaymentView"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ],
+        "type" : "object"
+      },
+      "PagedModelRunView" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RunView"
+            },
+            "type" : "array"
+          },
+          "page" : {
+            "$ref" : "#/components/schemas/PageMetadata"
+          }
+        },
+        "required" : [ "content", "page" ],
+        "type" : "object"
+      },
+      "PagedModelStatementLineView" : {
+        "properties" : {
+          "content" : {
+            "items" : {
+              "$ref" : "#/components/schemas/StatementLineView"
             },
             "type" : "array"
           },
@@ -861,6 +1039,22 @@
         "required" : [ "documentNumber", "documentType", "fullName", "holderType" ],
         "type" : "object"
       },
+      "ResolutionRequest" : {
+        "properties" : {
+          "action" : {
+            "enum" : [ "ACKNOWLEDGE", "RELEASE_PAYMENT" ],
+            "type" : "string"
+          },
+          "note" : {
+            "example" : "Claim 4411 opened with the provider; they confirmed the extra 1.00 is their fee.",
+            "maxLength" : 500,
+            "minLength" : 0,
+            "type" : "string"
+          }
+        },
+        "required" : [ "action", "note" ],
+        "type" : "object"
+      },
       "ReversalRequest" : {
         "properties" : {
           "reason" : {
@@ -871,6 +1065,115 @@
           }
         },
         "required" : [ "reason" ],
+        "type" : "object"
+      },
+      "RunRequest" : {
+        "properties" : {
+          "date" : {
+            "description" : "The day to reconcile (UTC); not a day to come",
+            "example" : "2026-11-30",
+            "format" : "date",
+            "type" : "string"
+          }
+        },
+        "required" : [ "date" ],
+        "type" : "object"
+      },
+      "RunView" : {
+        "properties" : {
+          "businessDate" : {
+            "format" : "date",
+            "type" : "string"
+          },
+          "discrepancies" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "failureReason" : {
+            "type" : "string"
+          },
+          "finishedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "matched" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "openDiscrepancies" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "settled" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "startedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "startedBy" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "statementComplete" : {
+            "type" : "boolean"
+          },
+          "statementLines" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "status" : {
+            "enum" : [ "RUNNING", "COMPLETED", "FAILED" ],
+            "type" : "string"
+          },
+          "supersededBy" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "tpsPayments" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "StatementLineView" : {
+        "properties" : {
+          "amount" : {
+            "type" : "string"
+          },
+          "currency" : {
+            "type" : "string"
+          },
+          "lineNumber" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "providerPaymentId" : {
+            "type" : "string"
+          },
+          "reasonCode" : {
+            "type" : "string"
+          },
+          "receivedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "reference" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "TokenResponse" : {
@@ -1467,6 +1770,97 @@
         "tags" : [ "Accounts" ]
       }
     },
+    "/api/v1/audit-events" : {
+      "get" : {
+        "description" : "Who did what and when, outside the books: logins (LOGIN_SUCCEEDED, LOGIN_FAILED, USER_LOCKED), ACCESS_DENIED, changes to users (USER_CREATED, USER_ROLE_CHANGED, USER_STATUS_CHANGED, PASSWORD_CHANGED) and to accounts (ACCOUNT_HOLDER_REGISTERED, ACCOUNT_OPENED, ACCOUNT_STATUS_CHANGED), and reconciliations (RECONCILIATION_RUN_COMPLETED, RECONCILIATION_RUN_FAILED, RECONCILIATION_ITEM_RESOLVED). Money movements have their own history under /transactions. Newest first. Optional filters: actorId, action, resourceType, resourceId, from (inclusive) and to (exclusive), as ISO-8601 instants. Requires AUDIT_READ.",
+        "operationId" : "searchAuditEvents",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "actorId",
+          "required" : false,
+          "schema" : {
+            "format" : "uuid",
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "action",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^[A-Z][A-Z0-9_]*$",
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "resourceType",
+          "required" : false,
+          "schema" : {
+            "pattern" : "^[A-Z][A-Z0-9_]*$",
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "resourceId",
+          "required" : false,
+          "schema" : {
+            "maxLength" : 64,
+            "minLength" : 0,
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "from",
+          "required" : false,
+          "schema" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "to",
+          "required" : false,
+          "schema" : {
+            "format" : "date-time",
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelAuditEventView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Search the audit trail",
+        "tags" : [ "Audit" ]
+      }
+    },
     "/api/v1/auth/tokens" : {
       "post" : {
         "description" : "Exchanges a username and password for an access token (JWT). Any failure returns 401 INVALID_CREDENTIALS without saying why. Too many consecutive failures lock the account temporarily.",
@@ -1863,6 +2257,356 @@
         },
         "summary" : "List the calls made to the provider for a payment",
         "tags" : [ "Payments" ]
+      }
+    },
+    "/api/v1/reconciliation/discrepancies" : {
+      "get" : {
+        "description" : "The discrepancies of the latest run of every day, the most recent day first: reviewStatus OPEN (default) for those waiting for a person, RESOLVED for those already handled. Requires RECONCILIATION_READ.",
+        "operationId" : "listDiscrepancies",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "reviewStatus",
+          "required" : false,
+          "schema" : {
+            "default" : "OPEN",
+            "enum" : [ "OPEN", "RESOLVED" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelItemView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List discrepancies (the unmatched report)",
+        "tags" : [ "Reconciliation" ]
+      }
+    },
+    "/api/v1/reconciliation/items/{itemId}" : {
+      "get" : {
+        "description" : "Requires RECONCILIATION_READ.",
+        "operationId" : "getItem",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "itemId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ItemView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get the result of a payment reference",
+        "tags" : [ "Reconciliation" ]
+      }
+    },
+    "/api/v1/reconciliation/items/{itemId}/resolution" : {
+      "post" : {
+        "description" : "action ACKNOWLEDGE: it was looked into and is handled outside TPS; no money moves. action RELEASE_PAYMENT: only for MISSING_AT_PROVIDER of a payment still PENDING whose retries ran out, found by a run whose statement was complete: the provider never had it, so the payment FAILS (PAYMENT_NOT_PROCESSED) and its money is released. A note is required and kept with the item and in the audit trail. Responses: 200 with the item; 409 RECONCILIATION_ITEM_NOT_OPEN or RECONCILIATION_RUN_SUPERSEDED; 422 RESOLUTION_NOT_ALLOWED or PAYMENT_NOT_RELEASABLE. Requires RECONCILIATION_RUN.",
+        "operationId" : "resolveItem",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "itemId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResolutionRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ItemView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Resolve a discrepancy",
+        "tags" : [ "Reconciliation" ]
+      }
+    },
+    "/api/v1/reconciliation/runs" : {
+      "get" : {
+        "description" : "Newest first, including failed and superseded ones. Optional filters: date (the day reconciled, YYYY-MM-DD), status (RUNNING, COMPLETED, FAILED). Requires RECONCILIATION_READ.",
+        "operationId" : "listRuns",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "date",
+          "required" : false,
+          "schema" : {
+            "format" : "date",
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "RUNNING", "COMPLETED", "FAILED" ],
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelRunView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List reconciliation runs",
+        "tags" : [ "Reconciliation" ]
+      },
+      "post" : {
+        "description" : "Reads the provider's statement of the day (UTC) and compares it with the payments TPS sent that day, one reference at a time. A payment TPS still has PENDING that the statement shows APPROVED, DECLINED or FAILED is settled as the statement says (it completes, or its money is released). Every other difference is an OPEN discrepancy: MISSING_AT_PROVIDER, MISSING_IN_TPS, AMOUNT_MISMATCH, STATUS_MISMATCH, DUPLICATE_AT_PROVIDER. Today can be reconciled: its statement is incomplete (statementComplete false). Reconciling a day again is safe, and the new run replaces the earlier one. Responses: 201 with the run; 409 RECONCILIATION_IN_PROGRESS; 422 RECONCILIATION_DATE_INVALID for a day to come; 502 PROVIDER_STATEMENT_UNAVAILABLE with the runId of the failed run. Requires RECONCILIATION_RUN.",
+        "operationId" : "startRun",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Reconcile the payments of a day",
+        "tags" : [ "Reconciliation" ]
+      }
+    },
+    "/api/v1/reconciliation/runs/{runId}" : {
+      "get" : {
+        "description" : "Its counts, how many discrepancies are still open, and whether a newer run of the same day superseded it. Requires RECONCILIATION_READ.",
+        "operationId" : "getRun",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get a reconciliation run",
+        "tags" : [ "Reconciliation" ]
+      }
+    },
+    "/api/v1/reconciliation/runs/{runId}/items" : {
+      "get" : {
+        "description" : "One per payment reference: what TPS has, what the statement says, the outcome and whether it needs a person (reviewStatus OPEN). Optional filters: outcome, reviewStatus. Requires RECONCILIATION_READ.",
+        "operationId" : "listRunItems",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "outcome",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "MATCHED", "SETTLED_FROM_STATEMENT", "PENDING_AT_PROVIDER", "MISSING_AT_PROVIDER", "MISSING_IN_TPS", "AMOUNT_MISMATCH", "STATUS_MISMATCH", "DUPLICATE_AT_PROVIDER" ],
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "reviewStatus",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "NOT_REQUIRED", "OPEN", "RESOLVED" ],
+            "type" : [ "string", "null" ]
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelItemView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "List the results of a run",
+        "tags" : [ "Reconciliation" ]
+      }
+    },
+    "/api/v1/reconciliation/runs/{runId}/statement" : {
+      "get" : {
+        "description" : "The provider's statement line by line, exactly as the run read it. Requires RECONCILIATION_READ.",
+        "operationId" : "getRunStatement",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "runId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "page",
+          "required" : false,
+          "schema" : {
+            "default" : 0,
+            "format" : "int32",
+            "minimum" : 0,
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "size",
+          "required" : false,
+          "schema" : {
+            "default" : 50,
+            "format" : "int32",
+            "maximum" : 500,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PagedModelStatementLineView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "summary" : "Get the statement a run read",
+        "tags" : [ "Reconciliation" ]
       }
     },
     "/api/v1/transactions" : {

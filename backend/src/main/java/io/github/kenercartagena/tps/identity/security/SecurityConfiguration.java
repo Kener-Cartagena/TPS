@@ -3,15 +3,19 @@ package io.github.kenercartagena.tps.identity.security;
 import io.github.kenercartagena.tps.shared.web.ApiPaths;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationEventPublisher;
+import org.springframework.security.authorization.SpringAuthorizationEventPublisher;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -31,6 +35,10 @@ import org.springframework.security.web.SecurityFilterChain;
  *       (cookies). A bearer token is added explicitly by the client, so it does not apply.
  *       To be revisited if the dashboard (Phase 10) uses cookies.</li>
  * </ul>
+ *
+ * <p>Every denied access is published as an event (recorded in the audit trail by
+ * {@link AccessDeniedAuditor}), and the id of the authenticated user is added to the
+ * logging context of the request ({@link UserIdLoggingFilter}).
  *
  * <p>Spring Security's default response headers stay on: {@code X-Content-Type-Options},
  * {@code X-Frame-Options: DENY}, {@code Cache-Control: no-store}, HSTS on HTTPS.
@@ -77,8 +85,19 @@ class SecurityConfiguration {
                         .accessDeniedHandler(problemDetailsHandler))
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(problemDetailsHandler)
-                        .accessDeniedHandler(problemDetailsHandler));
+                        .accessDeniedHandler(problemDetailsHandler))
+                .addFilterAfter(new UserIdLoggingFilter(), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    /**
+     * Publishes an {@code AuthorizationDeniedEvent} whenever access is denied, by the
+     * filter chain or by {@code @PreAuthorize}: {@link AccessDeniedAuditor} records it in
+     * the audit trail. Granted decisions are not published.
+     */
+    @Bean
+    AuthorizationEventPublisher authorizationEventPublisher(ApplicationEventPublisher publisher) {
+        return new SpringAuthorizationEventPublisher(publisher);
     }
 
     /**

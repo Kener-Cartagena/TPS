@@ -18,3 +18,8 @@ tps:
       enabled: false
   simulator:
     late-answer: 1500ms
+  reconciliation:
+    schedule:
+      # Tests reconcile through the API: a run in the background would settle their
+      # payments behind their back.
+      enabled: false

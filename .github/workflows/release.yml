@@ -1,0 +1,129 @@
+# =============================================================================
+# Release — publishes a GitHub Release when a version tag is pushed.
+#
+# The release flow (CONTRIBUTING.md, step 6) ends with an annotated tag on `main`,
+# e.g. v0.8.0. Pushing that tag starts this workflow, which:
+#
+#   1. checks the tag: its name is a version (vMAJOR.MINOR.PATCH), it points to a
+#      commit of `main`, and the backend's version at that commit is the same;
+#   2. builds the backend's jar from that commit (main already passed every check,
+#      so the tests are not run again);
+#   3. creates the GitHub Release of the tag, with notes generated from the pull
+#      requests merged since the previous tag, and attaches the jar and the OpenAPI
+#      document.
+#
+# A release that already exists is updated (its files replaced), so running it
+# again is safe. It can also be run by hand from the Actions tab ("Run workflow")
+# for a tag pushed before this workflow existed, e.g. v0.7.0.
+#
+# New concepts compared to the other workflows:
+#   - `on.push.tags`: a workflow started by a tag instead of a branch. `github.ref_name`
+#     is then the tag's name.
+#   - `workflow_dispatch.inputs`: a form shown by "Run workflow"; its values are in
+#     the `inputs` context.
+#   - `permissions: contents: write`: creating a release writes to the repository, so
+#     this job (and only this job) asks for more than reading the code.
+#   - `gh`: GitHub's command line, preinstalled on the runners, authenticated with the
+#     job's own token (GH_TOKEN).
+# =============================================================================
+
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'An existing version tag, e.g. v0.7.0'
+        required: true
+        type: string
+
+# Least privilege by default; the job below asks for what it needs.
+permissions:
+  contents: read
+
+# One release per tag at a time; a release is never cancelled half-way.
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    permissions:
+      contents: write   # create the release and upload its files
+
+    env:
+      # The tag: pushed, or typed in the form. User input: it is only ever used
+      # through this variable, and checked before anything else.
+      TAG: ${{ inputs.tag || github.ref_name }}
+
+    steps:
+      - name: Check the tag name
+        run: |
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=Release::${TAG} is not a version tag (vMAJOR.MINOR.PATCH)."
+            exit 1
+          fi
+
+      # The whole history, to check that the tag is on main.
+      - name: Check out the tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Check that the tag is a commit of main
+        run: |
+          if ! git merge-base --is-ancestor "refs/tags/${TAG}" origin/main; then
+            echo "::error title=Release::${TAG} does not point to a commit of main. Releases are tagged on main, after the develop -> main pull request."
+            exit 1
+          fi
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # The tag v0.8.0 must be the commit whose pom.xml says 0.8.0 ("chore: release
+      # v0.8.0"), not a -SNAPSHOT.
+      - name: Check the backend version
+        working-directory: backend
+        run: |
+          version="$(./mvnw -B -q -ntp help:evaluate -Dexpression=project.version -DforceStdout)"
+          if [[ "${version}" != "${TAG#v}" ]]; then
+            echo "::error title=Release::backend/pom.xml has version ${version} at ${TAG}; expected ${TAG#v}."
+            exit 1
+          fi
+          echo "VERSION=${version}" >> "${GITHUB_ENV}"
+
+      - name: Build the jar
+        working-directory: backend
+        run: ./mvnw -B -ntp package -DskipTests
+
+      # Creates the release, or replaces the files of an existing one.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jar="backend/target/tps-${VERSION}.jar"
+          files=("${jar}" "docs/api/openapi.json#OpenAPI document (openapi.json)")
+          if gh release view "${TAG}" > /dev/null 2>&1; then
+            gh release upload "${TAG}" "${files[@]}" --clobber
+            echo "Release ${TAG} already existed: files updated." >> "${GITHUB_STEP_SUMMARY}"
+          else
+            gh release create "${TAG}" "${files[@]}" --verify-tag --title "TPS ${TAG}" --generate-notes
+            echo "Release ${TAG} published." >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          {
+            echo
+            echo "- Version: \`${VERSION}\`"
+            echo "- Files: \`$(basename "${jar}")\`, \`openapi.json\`"
+            echo "- Page: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          } >> "${GITHUB_STEP_SUMMARY}"
