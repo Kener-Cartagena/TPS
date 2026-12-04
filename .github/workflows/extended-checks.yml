@@ -1,0 +1,200 @@
+# =============================================================================
+# Extended checks — the slow ones, kept off the path of every push.
+#
+# Backend CI answers "can this change be merged?" in a few minutes, on every push.
+# These checks answer slower questions, which do not change with every commit:
+#
+#   zap        -> Security scan (OWASP ZAP): starts the production image and attacks
+#                 the running API through its OpenAPI description, logged in as an
+#                 operator. Fails on a High risk alert. (DAST: Dynamic Application
+#                 Security Testing, the outside view; CodeQL is the inside view.)
+#   k6         -> Performance baseline (k6): steady load on deposits, transfers,
+#                 payments and reads; latency per operation in the run summary. Fails
+#                 if an operation becomes much slower than the baseline.
+#   mutation   -> Mutation testing (PIT): how many deliberate bugs in the domain code
+#                 the unit tests notice. Reported, never failed on a score.
+#
+# When they run:
+#   - every Monday at 07:00 UTC (schedule): the code may not change, but the scanner's
+#     rules, the base image and the runners do;
+#   - on demand (workflow_dispatch: the "Run workflow" button in the Actions tab);
+#   - on pull requests to main, i.e. a release: the last look before shipping.
+#
+# None of them is a required status check (see CONTRIBUTING.md): a scheduled run has
+# no pull request to block, and a person reads the results of a release pull request
+# before merging it. The three jobs are independent and run in parallel.
+#
+# Concepts: `schedule` (cron), artifacts as reports, a job that fails on a threshold
+# (a "quality gate"), a pinned Docker image instead of a third-party action.
+# =============================================================================
+
+name: Extended checks
+
+on:
+  schedule:
+    # Every Monday at 07:00 UTC, an hour after Security. Format: minute hour
+    # day-of-month month day-of-week. Scheduled runs use the default branch (main).
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+
+# Least privilege: nothing here writes to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  zap:
+    name: Security scan (ZAP)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The production image, as in Backend CI's Smoke test (from the layer cache when
+      # there is one for this branch).
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          load: true
+          tags: tps-backend:local
+          cache-from: type=gha
+
+      - name: Start PostgreSQL and the backend
+        run: docker compose --profile app up --no-build --wait --wait-timeout 180
+
+      # Creates an operator, scans with its token (masked in the log), writes the
+      # alerts to the run summary. See the script's header.
+      - name: Scan the API with ZAP
+        run: bash .github/scripts/zap-api-scan.sh
+
+      - name: Upload ZAP reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: zap-reports
+          path: zap-reports/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Show container logs
+        if: ${{ failure() }}
+        run: docker compose --profile app logs --no-color
+
+      - name: Stop the containers
+        if: ${{ always() }}
+        run: docker compose --profile app down --volumes
+
+  k6:
+    name: Performance baseline (k6)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Pinned by digest, like the third-party actions.
+      K6_IMAGE: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          load: true
+          tags: tps-backend:local
+          cache-from: type=gha
+
+      - name: Start PostgreSQL and the backend
+        run: docker compose --profile app up --no-build --wait --wait-timeout 180
+
+      # The script (backend/src/test/k6/baseline.js) sets up its own users and accounts,
+      # then runs four 30 s scenarios. --network host: k6 reaches the backend at
+      # localhost:8080. k6 runs as an unprivileged user, so the results folder must be
+      # writable by anyone. A threshold that is not met makes k6 exit with an error,
+      # which fails the job.
+      - name: Run the baseline
+        run: |
+          mkdir -p k6-results
+          chmod a+rwx k6-results
+          docker run --rm --network host \
+            --volume "${PWD}/backend/src/test/k6:/scripts:ro" \
+            --volume "${PWD}/k6-results:/results" \
+            --env SUMMARY_DIR=/results \
+            "${K6_IMAGE}" run --quiet /scripts/baseline.js
+
+      - name: Write the results to the run summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -s k6-results/k6-summary.md ]]; then
+            cat k6-results/k6-summary.md >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      # k6-summary.json has every metric of the run, to compare with a later one.
+      - name: Upload k6 results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: k6-results
+          path: k6-results/
+          retention-days: 90
+          if-no-files-found: ignore
+
+      - name: Show container logs
+        if: ${{ failure() }}
+        run: docker compose --profile app logs --no-color
+
+      - name: Stop the containers
+        if: ${{ always() }}
+        run: docker compose --profile app down --volumes
+
+  mutation:
+    name: Mutation testing (PIT)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      # Only the unit tests of the domain code (the plugin's configuration in pom.xml):
+      # no database, no Spring context, so the thousands of runs take minutes.
+      - name: Run PIT
+        run: ./mvnw -B -ntp test-compile org.pitest:pitest-maven:mutationCoverage
+
+      - name: Write the results to the run summary
+        if: ${{ !cancelled() }}
+        run: bash ../.github/scripts/pit-summary.sh >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload PIT report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pit-report
+          path: backend/target/pit-reports/
+          retention-days: 30
+          if-no-files-found: ignore
