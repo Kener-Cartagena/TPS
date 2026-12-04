@@ -40,15 +40,20 @@ security model, the permission matrix and the configuration are in
 
 | Error status | When | `code` |
 |---|---|---|
-| `400 Bad Request` | Validation failed or the body is malformed | `VALIDATION_FAILED`, `MALFORMED_REQUEST` |
+| `400 Bad Request` | Validation failed (an unknown field included), the body is malformed, or the URL has characters that are not allowed | `VALIDATION_FAILED`, `MALFORMED_REQUEST`, `BAD_REQUEST` |
 | `401 Unauthorized` | Missing or invalid token, or failed login | `AUTHENTICATION_REQUIRED`, `INVALID_CREDENTIALS` |
 | `403 Forbidden` | Valid token, missing permission | `ACCESS_DENIED` |
 | `404 Not Found` | Unknown endpoint or resource (authenticated callers) | `NOT_FOUND` or a module code, e.g. `USER_NOT_FOUND` |
 | `405`, `406`, `415` | Wrong method, `Accept` or `Content-Type` | `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` |
 | `409 Conflict` | Conflicts with the current state: duplicate, concurrent modification | module code, e.g. `USERNAME_ALREADY_EXISTS`; `CONCURRENT_MODIFICATION` when another request changed the resource at the same time, or held it too long (nothing was saved: read it again and retry) |
+| `413 Content Too Large` | The request body is larger than 64 KB | `PAYLOAD_TOO_LARGE` |
 | `422 Unprocessable Content` | Valid request that breaks a business rule | module code, e.g. `INSUFFICIENT_FUNDS` |
+| `429 Too Many Requests` | Too many attempts in a short time (login, per client address); the `Retry-After` header says how many seconds to wait | `RATE_LIMITED` |
 | `500 Internal Server Error` | Unexpected failure | `INTERNAL_ERROR` |
 | `502 Bad Gateway` | A service outside TPS (a payment provider) failed or refused the operation | module code, e.g. `PAYMENT_PROVIDER_FAILED` |
+| `503 Service Unavailable` | TPS cannot reach its database right now; nothing was saved, retry after `Retry-After` seconds (with the same idempotency key) | `SERVICE_UNAVAILABLE` |
+
+No error response contains a stack trace, SQL, or the name of a class or library.
 
 ## Request and response bodies
 
@@ -61,6 +66,12 @@ security model, the permission matrix and the configuration are in
 - Lists that can grow are paginated (see [Pagination](#pagination)).
 - Enumerations are strings in `UPPER_SNAKE_CASE` (`"COMPLETED"`).
 - Optional values that are absent are omitted or `null`, never empty strings.
+- **Request bodies are strict:** a field the operation does not define is refused with
+  `400 VALIDATION_FAILED` (`"message": "is not a known field"`, the field's path in
+  `field`), so a misspelled field never goes unnoticed and a client cannot set what TPS
+  decides. Text must not contain the NUL character. **Responses are not strict:** TPS
+  may add fields to a response at any time, so clients must ignore fields they do not
+  know.
 
 ## Pagination
 
@@ -148,6 +159,7 @@ categories from `shared.error`, with a module-specific `ErrorCode`:
 | `BusinessRuleViolationException` | `422` |
 | `AuthenticationFailedException` | `401` |
 | `ExternalServiceException` | `502` |
+| `TooManyRequestsException` | `429` (+ `Retry-After`) |
 
 
 ```java

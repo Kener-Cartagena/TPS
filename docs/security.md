@@ -137,6 +137,47 @@ the repository: they are only for your machine.
   An administrator can unlock it earlier by setting its status to `ACTIVE`.
 - Every login failure returns the same response (`401 INVALID_CREDENTIALS`,
   "Invalid username or password."), whatever the reason.
+- **Per address:** at most **20** login attempts per minute from one client address,
+  successful or not, whatever the username. The lockout protects one account from
+  many guesses; this limit protects all accounts from one client trying passwords
+  across many usernames (password spraying). Over the limit: `429 RATE_LIMITED` with a
+  `Retry-After` header (seconds), and the attempt is not checked at all. Each refusal
+  is logged with the event name `login.rate_limited`. Implemented with Bucket4j
+  (token bucket) in memory, so the count is per instance and starts over on restart.
+
+## Hardening against hostile input
+
+Checked by `HostileInputTests` and `EndpointExposureTests` (see
+[testing.md](testing.md#security-tests)):
+
+- **Strict JSON.** A request body with a field TPS does not know is refused
+  (`400 VALIDATION_FAILED`, "is not a known field"), so a client cannot set what TPS
+  decides (a balance, a status, an id) and a typo in a field name is not silently
+  ignored. Responses stay lenient for clients: TPS may add fields.
+- **Text TPS cannot store is refused at the door:** the NUL character, in a JSON body
+  (`400 VALIDATION_FAILED` naming the field) or in a query parameter (`400 BAD_REQUEST`);
+  other control characters in query parameters too. PostgreSQL cannot store NUL in text,
+  so before this check such a value reached the database and failed there with a `500`.
+  A query string that cannot be parsed (a parameter without a name, `?=`) is a
+  `400 BAD_REQUEST` as well; the ZAP scan found it was a `500`.
+- **Request bodies of at most 64 KB** (`413 PAYLOAD_TOO_LARGE`), checked before the body is
+  read, chunked bodies included. Every legitimate request of the API is well under 1 KB.
+- **Errors reveal nothing about the inside:** no stack traces, SQL, class or library
+  names in any response; a database that cannot be reached answers
+  `503 SERVICE_UNAVAILABLE` with `Retry-After`, not a `500` with its message.
+- **No endpoint is public by accident.** A test enumerates every operation Spring MVC
+  serves and calls it without credentials: anything not on its short public list must
+  answer `401`. Unsigned tokens (`alg: none`) are refused like any invalid token.
+- **Only the `health` and `info` actuator endpoints are exposed**, and in production
+  health shows only `UP` or `DOWN` (checked by the smoke test on the production image).
+- **Security headers on every response:** Spring Security's defaults
+  (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Cache-Control: no-store`,
+  HSTS over HTTPS) and `Cross-Origin-Resource-Policy: same-origin`, so other sites cannot
+  embed TPS responses (added after the first ZAP scan; CORS calls are not affected).
+
+Scanned in CI: the source code (CodeQL), new dependencies (dependency review), the
+production image (Trivy, on every push), and the running API (OWASP ZAP, weekly and on
+release pull requests). See [testing.md](testing.md#security-scans).
 
 ## Audit trail
 
@@ -183,6 +224,7 @@ Security errors use the standard [Problem Details format](api-conventions.md#err
 | `401` | `INVALID_CREDENTIALS` | Login failed |
 | `401` | `AUTHENTICATION_REQUIRED` | No token, or the token is malformed, tampered with, expired or from another issuer |
 | `403` | `ACCESS_DENIED` | Valid token, but the role lacks the permission |
+| `429` | `RATE_LIMITED` | Too many login attempts from one address; retry after `Retry-After` seconds |
 
 A `401` carries the RFC 6750 header `WWW-Authenticate: Bearer`, or
 `Bearer error="invalid_token"` when a token was sent but rejected.
@@ -196,6 +238,9 @@ A `401` carries the RFC 6750 header `WWW-Authenticate: Bearer`, or
 | `tps.security.jwt.expiration` | `TPS_SECURITY_JWT_EXPIRATION` | `30m` |
 | `tps.security.login.max-attempts` | `TPS_SECURITY_LOGIN_MAXATTEMPTS` | `5` |
 | `tps.security.login.lockout` | `TPS_SECURITY_LOGIN_LOCKOUT` | `15m` |
+| `tps.security.login.rate-limit.attempts` | `TPS_SECURITY_LOGIN_RATELIMIT_ATTEMPTS` | `20` |
+| `tps.security.login.rate-limit.period` | `TPS_SECURITY_LOGIN_RATELIMIT_PERIOD` | `1m` |
+| `tps.api.max-request-body` | `TPS_API_MAXREQUESTBODY` | `64KB` |
 | `tps.security.bootstrap.admin.username` | `TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME` | none |
 | `tps.security.bootstrap.admin.password` | `TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD` | none |
 
@@ -212,7 +257,12 @@ oversights:
   their current access until the token expires (at most 30 minutes).
 - **No refresh tokens.** Users log in again when the token expires. To be designed
   with the dashboard (Phase 10).
-- **No rate limiting per IP address**, only the per-account lockout (Phase 8).
+- **The login rate limit counts the address of the TCP connection.** Behind a reverse
+  proxy or load balancer, that is the proxy's address, shared by every client: trusting
+  `X-Forwarded-For` (only from the known proxy) comes with the deployment (Phase 9). The
+  count is also per instance and kept in memory; several instances need a shared store.
+- **Only login is rate limited.** Other operations need a valid token, and are limited
+  by the lockout and the token's lifetime, not by a request rate.
 - **The audit trail is never archived.** It grows without limit; moving old events
   to cheaper storage is future work.
 - **No password reset by an administrator.** A user who forgets their password
