@@ -9,6 +9,7 @@ import io.github.kenercartagena.tps.transactions.application.TransactionRequest;
 import io.github.kenercartagena.tps.transactions.application.TransactionView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -41,6 +42,8 @@ class CashOperationController {
             description = "The account must be ACTIVE and in the given currency. "
                     + OperationDocs.OUTCOMES + " Rule codes: " + OperationDocs.ACCOUNT_RULES
                     + ". Requires DEPOSIT_EXECUTE.")
+    @ApiResponse(responseCode = "201", description = "The transaction, COMPLETED; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<TransactionView> deposit(@AuthenticationPrincipal Jwt token,
             @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = OperationDocs.KEY_DESCRIPTION)
             @Pattern(regexp = IdempotencyKey.FORMAT, message = OperationDocs.INVALID_KEY)
@@ -55,6 +58,8 @@ class CashOperationController {
             description = "The account must be ACTIVE, in the given currency, and have the "
                     + "funds. " + OperationDocs.OUTCOMES + " Rule codes: INSUFFICIENT_FUNDS, "
                     + OperationDocs.ACCOUNT_RULES + ". Requires WITHDRAWAL_EXECUTE.")
+    @ApiResponse(responseCode = "201", description = "The transaction, COMPLETED; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<TransactionView> withdraw(@AuthenticationPrincipal Jwt token,
             @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = OperationDocs.KEY_DESCRIPTION)
             @Pattern(regexp = IdempotencyKey.FORMAT, message = OperationDocs.INVALID_KEY)

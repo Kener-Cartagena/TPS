@@ -1,16 +1,39 @@
 package io.github.kenercartagena.tps.shared.internal;
 
+import static org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON_VALUE;
+
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.ExternalDocumentation;
 import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.info.License;
+import io.swagger.v3.oas.models.media.ArraySchema;
+import io.swagger.v3.oas.models.media.Content;
+import io.swagger.v3.oas.models.media.IntegerSchema;
+import io.swagger.v3.oas.models.media.MediaType;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.responses.ApiResponses;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
+import io.swagger.v3.oas.models.tags.Tag;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.AnnotatedElementUtils;
+
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.method.HandlerMethod;
 
 /**
  * Metadata of the generated OpenAPI document ({@code /v3/api-docs}), shown at the top
@@ -20,11 +43,37 @@ import org.springframework.context.annotation.Configuration;
  * <p>Every operation requires a bearer token by default ({@value #BEARER_AUTH}); public
  * operations such as login opt out with an empty {@code @SecurityRequirements}. Swagger
  * UI shows an <em>Authorize</em> button to paste the token once for all requests.
+ *
+ * <p>Error responses are documented here, once, instead of on every endpoint: they all
+ * share one format (RFC 9457 Problem Details, the {@value #PROBLEM} schema) and follow
+ * from what the endpoint is ({@link #errorResponses()}). The codes particular to an
+ * endpoint (e.g. INSUFFICIENT_FUNDS) are listed in its own description.
  */
 @Configuration(proxyBeanMethods = false)
 class OpenApiConfiguration {
 
     static final String BEARER_AUTH = "bearerAuth";
+
+    static final String PROBLEM = "Problem";
+
+    private static final String PROBLEM_JSON = APPLICATION_PROBLEM_JSON_VALUE;
+
+    /** The groups of operations, in the order Swagger UI shows them. */
+    private static final List<Tag> TAGS = List.of(
+            tag("Authentication", "Log in: exchange a username and password for an access token."),
+            tag("Users", "Staff users of TPS and their roles (ADMIN, OPERATOR, AUDITOR)."),
+            tag("Account holders", "The customers who own accounts."),
+            tag("Accounts", "Customer accounts: opening, status, balance and entries. "
+                    + "The balance is always derived from the ledger."),
+            tag("Transactions", "Operations that move money (deposits, withdrawals, transfers, "
+                    + "reversals) and their history. Every operation needs an Idempotency-Key."),
+            tag("Payments", "Payments to beneficiaries outside TPS through a (simulated) payment "
+                    + "provider, with holds, retries and their attempts."),
+            tag("Ledger", "The double-entry ledger behind every balance, and its verification. "
+                    + "Auditors only."),
+            tag("Reconciliation", "Comparing TPS payments with the provider's daily statements, "
+                    + "and resolving the differences."),
+            tag("Audit", "Who did what and when: the append-only audit trail. Auditors only."));
 
     @Bean
     OpenAPI tpsOpenApi(ObjectProvider<BuildProperties> buildProperties) {
@@ -48,12 +97,124 @@ class OpenApiConfiguration {
                 .externalDocs(new ExternalDocumentation()
                         .description("Source code and documentation")
                         .url("https://github.com/Kener-Cartagena/TPS"))
+                .tags(TAGS)
                 .components(new Components()
                         .addSecuritySchemes(BEARER_AUTH, new SecurityScheme()
                                 .type(SecurityScheme.Type.HTTP)
                                 .scheme("bearer")
                                 .bearerFormat("JWT")
-                                .description("Access token from POST /api/v1/auth/tokens")))
+                                .description("Access token from POST /api/v1/auth/tokens"))
+                        .addSchemas(PROBLEM, problemSchema())
+                        .responses(sharedResponses()))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_AUTH));
+    }
+
+    /**
+     * Adds to every operation the error responses that follow from what it is:
+     * <ul>
+     * <li>{@code 400} if it takes parameters or a body (they are validated);</li>
+     * <li>{@code 401} unless it is public (it needs a token);</li>
+     * <li>{@code 403} if it needs a permission ({@code @PreAuthorize});</li>
+     * <li>{@code 404} if it addresses something by id in its path;</li>
+     * <li>{@code default}: any other error (409, 422, 503, ...), as Problem Details.</li>
+     * </ul>
+     */
+    @Bean
+    OperationCustomizer errorResponses() {
+        return (operation, handlerMethod) -> {
+            ApiResponses responses = operation.getResponses();
+            if (takesInput(operation)) {
+                responses.putIfAbsent("400", reference("BadRequest"));
+            }
+            if (!isPublic(handlerMethod)) {
+                responses.putIfAbsent("401", reference("Unauthorized"));
+            }
+            if (needsPermission(handlerMethod)) {
+                responses.putIfAbsent("403", reference("Forbidden"));
+            }
+            if (addressesById(handlerMethod)) {
+                responses.putIfAbsent("404", reference("NotFound"));
+            }
+            responses.putIfAbsent("default", reference("Error"));
+            return operation;
+        };
+    }
+
+    private static boolean takesInput(Operation operation) {
+        return operation.getRequestBody() != null
+                || (operation.getParameters() != null && !operation.getParameters().isEmpty());
+    }
+
+    /** Public operations opt out of the token with an empty {@code @SecurityRequirements}. */
+    private static boolean isPublic(HandlerMethod method) {
+        SecurityRequirements requirements = method.getMethodAnnotation(SecurityRequirements.class);
+        return requirements != null && requirements.value().length == 0;
+    }
+
+    private static boolean needsPermission(HandlerMethod method) {
+        return method.hasMethodAnnotation(PreAuthorize.class)
+                || AnnotatedElementUtils.hasAnnotation(method.getBeanType(), PreAuthorize.class);
+    }
+
+    private static boolean addressesById(HandlerMethod method) {
+        return Arrays.stream(method.getMethodParameters())
+                .anyMatch(parameter -> parameter.hasParameterAnnotation(PathVariable.class));
+    }
+
+    private static ApiResponse reference(String name) {
+        return new ApiResponse().$ref("#/components/responses/" + name);
+    }
+
+    private static Map<String, ApiResponse> sharedResponses() {
+        return Map.of(
+                "BadRequest", problem("The request is invalid: VALIDATION_FAILED (with one entry "
+                        + "per invalid field in `errors`) or MALFORMED_REQUEST."),
+                "Unauthorized", problem("No valid access token: AUTHENTICATION_REQUIRED."),
+                "Forbidden", problem("The user's role does not have the permission this "
+                        + "operation requires: ACCESS_DENIED."),
+                "NotFound", problem("Nothing with that id: <RESOURCE>_NOT_FOUND, e.g. ACCOUNT_NOT_FOUND."),
+                "Error", problem("Any other error, as Problem Details. The codes of this operation "
+                        + "are listed in its description; common ones are 409 "
+                        + "CONCURRENT_MODIFICATION (retry), 429 RATE_LIMITED and 503 "
+                        + "SERVICE_UNAVAILABLE (nothing was saved, retry later)."));
+    }
+
+    private static ApiResponse problem(String description) {
+        return new ApiResponse()
+                .description(description)
+                .content(new Content().addMediaType(PROBLEM_JSON,
+                        new MediaType().schema(new Schema<>().$ref("#/components/schemas/" + PROBLEM))));
+    }
+
+    /** RFC 9457 Problem Details with the members TPS adds (docs/api-conventions.md). */
+    private static Schema<?> problemSchema() {
+        Schema<?> fieldError = new ObjectSchema()
+                .addProperty("field", new StringSchema().example("amount"))
+                .addProperty("message", new StringSchema().example("must be greater than 0"));
+        return new ObjectSchema()
+                .description("""
+                        An error, as RFC 9457 Problem Details. Clients branch on `code`, never \
+                        on `detail`. Some errors add members, e.g. `transactionId` when an \
+                        operation is rejected, or `providerCode` when a payment is declined.""")
+                .addProperty("type", new StringSchema().example("about:blank"))
+                .addProperty("title", new StringSchema().example("Unprocessable Content"))
+                .addProperty("status", new IntegerSchema().example(422))
+                .addProperty("detail", new StringSchema().example("The account does not have enough available funds."))
+                .addProperty("instance", new StringSchema().example("/api/v1/transfers"))
+                .addProperty("code", new StringSchema()
+                        .description("Stable, machine-readable error code")
+                        .example("INSUFFICIENT_FUNDS"))
+                .addProperty("requestId", new StringSchema()
+                        .description("Same as the X-Request-Id response header; quote it when reporting a problem")
+                        .example("3f2a9c1e-6b1d-4a57-9f1e-2a4c8d0b7e11"))
+                .addProperty("timestamp", new StringSchema().format("date-time").example("2026-11-23T18:04:12.345Z"))
+                .addProperty("errors", new ArraySchema()
+                        .description("Only for VALIDATION_FAILED: one entry per invalid field or parameter")
+                        .items(fieldError))
+                .additionalProperties(true);
+    }
+
+    private static Tag tag(String name, String description) {
+        return new Tag().name(name).description(description);
     }
 }

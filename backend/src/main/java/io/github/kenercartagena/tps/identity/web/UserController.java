@@ -6,6 +6,7 @@ import io.github.kenercartagena.tps.identity.application.UserService;
 import io.github.kenercartagena.tps.identity.application.UserView;
 import io.github.kenercartagena.tps.shared.web.ApiPaths;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -55,6 +56,7 @@ class UserController {
 
     @PutMapping("/me/password")
     @Operation(summary = "Change my password", description = "Requires the current password.")
+    @ApiResponse(responseCode = "204", description = "Changed; nothing is returned.")
     public ResponseEntity<Void> changeMyPassword(@AuthenticationPrincipal Jwt token,
             @Valid @RequestBody ChangePasswordRequest request) {
         userService.changeOwnPassword(CurrentUser.id(token), request.currentPassword(),
@@ -67,6 +69,8 @@ class UserController {
     @PostMapping
     @PreAuthorize(CAN_MANAGE)
     @Operation(summary = "Create a user", description = "Requires USER_MANAGE.")
+    @ApiResponse(responseCode = "201", description = "The user, created; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<UserView> create(@AuthenticationPrincipal Jwt token,
             @Valid @RequestBody CreateUserRequest request) {
         UserView user = userService.create(request.toCommand(), CurrentUser.id(token));

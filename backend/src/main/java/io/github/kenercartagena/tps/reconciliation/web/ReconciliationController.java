@@ -12,6 +12,7 @@ import io.github.kenercartagena.tps.reconciliation.domain.ReviewStatus;
 import io.github.kenercartagena.tps.reconciliation.domain.RunStatus;
 import io.github.kenercartagena.tps.shared.web.ApiPaths;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -66,6 +67,8 @@ class ReconciliationController {
             RECONCILIATION_IN_PROGRESS; 422 RECONCILIATION_DATE_INVALID for a day to come; \
             502 PROVIDER_STATEMENT_UNAVAILABLE with the runId of the failed run. Requires \
             RECONCILIATION_RUN.""")
+    @ApiResponse(responseCode = "201", description = "The finished run; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<RunView> startRun(@AuthenticationPrincipal Jwt token,
             @Valid @RequestBody RunRequest request) {
         RunView run = reconciliation.run(request.date(), CurrentUser.id(token));
