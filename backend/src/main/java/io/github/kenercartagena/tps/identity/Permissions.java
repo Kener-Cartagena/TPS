@@ -51,6 +51,15 @@ public final class Permissions {
     /** Pay an external beneficiary from a customer account, through a payment provider. */
     public static final String PAYMENT_EXECUTE = "PAYMENT_EXECUTE";
 
+    /** Reconcile payments with the provider's statements, and resolve what does not match. */
+    public static final String RECONCILIATION_RUN = "RECONCILIATION_RUN";
+
+    /** View reconciliations: their runs, statements, results and open discrepancies. */
+    public static final String RECONCILIATION_READ = "RECONCILIATION_READ";
+
+    /** View the audit trail: logins, access denied, changes to users and accounts. */
+    public static final String AUDIT_READ = "AUDIT_READ";
+
     private Permissions() {
     }
 }

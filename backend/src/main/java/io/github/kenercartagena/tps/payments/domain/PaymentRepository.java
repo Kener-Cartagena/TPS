@@ -24,6 +24,19 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID> {
     Optional<Payment> lockById(@Param("id") UUID id);
 
     /**
+     * The payments of a provider created in {@code [from, to)} that were sent to it (at
+     * least one call), or are about to be (the first call is scheduled): those rejected
+     * before reaching it have neither.
+     */
+    @Query("""
+            select p from Payment p
+            where p.provider = :provider and p.createdAt >= :from and p.createdAt < :to
+              and (p.attempts > 0 or p.nextAttemptAt is not null)
+            order by p.createdAt, p.transactionId""")
+    List<Payment> findSentBetween(@Param("provider") String provider, @Param("from") Instant from,
+            @Param("to") Instant to);
+
+    /**
      * Ids of payments due for an attempt, oldest due first, locked {@code FOR UPDATE SKIP
      * LOCKED}: payments another worker has already locked are skipped instead of waited
      * for, so several workers (or instances) never take the same payment.

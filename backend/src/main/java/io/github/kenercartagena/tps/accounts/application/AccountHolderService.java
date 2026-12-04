@@ -4,13 +4,16 @@ import io.github.kenercartagena.tps.accounts.domain.AccountHolder;
 import io.github.kenercartagena.tps.accounts.domain.AccountHolderRepository;
 import io.github.kenercartagena.tps.accounts.domain.AccountsErrorCode;
 import io.github.kenercartagena.tps.accounts.domain.DocumentType;
+import io.github.kenercartagena.tps.shared.audit.AuditEvent;
 import io.github.kenercartagena.tps.shared.error.ConflictException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
 import java.time.Clock;
+import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -31,9 +34,12 @@ public class AccountHolderService {
     private final AccountHolderRepository holders;
     private final Clock clock;
 
-    AccountHolderService(AccountHolderRepository holders, Clock clock) {
+    private final ApplicationEventPublisher events;
+
+    AccountHolderService(AccountHolderRepository holders, Clock clock, ApplicationEventPublisher events) {
         this.holders = holders;
         this.clock = clock;
+        this.events = events;
     }
 
     public AccountHolderView register(RegisterAccountHolderCommand command, UUID actorId) {
@@ -50,6 +56,9 @@ public class AccountHolderService {
             throw alreadyRegistered(ex);
         }
         log.info("Account holder {} registered by {}", holder.getId(), actorId);
+        // The document number identifies a person: kept in the holder, not repeated here.
+        events.publishEvent(AuditEvent.of(AccountsAuditAction.ACCOUNT_HOLDER_REGISTERED, holder.getId(), actorId,
+                Map.of("holderType", holder.getHolderType().name())));
         return AccountHolderView.of(holder);
     }
 

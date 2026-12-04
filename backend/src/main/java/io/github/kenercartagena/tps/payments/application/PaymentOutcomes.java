@@ -99,8 +99,12 @@ class PaymentOutcomes {
             Instant next = retryPolicy.nextAttempt(number, now);
             payment.retryAt(next, now);
             if (next == null) {
-                log.warn("Payment {} is still pending after {} attempts: retries exhausted, its money "
-                        + "stays on hold until it is resolved", paymentId, number);
+                log.atWarn().setMessage("Payment {} is still pending after {} attempts: retries exhausted, its "
+                                + "money stays on hold until reconciliation resolves it")
+                        .addArgument(paymentId).addArgument(number)
+                        .addKeyValue("event", "payment.retries_exhausted")
+                        .addKeyValue("paymentId", paymentId)
+                        .log();
             } else {
                 log.info("Payment {} attempt {}: {} ({}), next attempt at {}", paymentId, number,
                         answer.outcome(), answer.code(), next);

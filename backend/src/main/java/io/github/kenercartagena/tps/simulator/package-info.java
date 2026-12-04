@@ -8,7 +8,9 @@
  * every situation the payments module must survive (a decline, a pending payment, a
  * timeout, provider errors, a refused request) can be reproduced on purpose; see
  * {@code docs/payments.md}. Payments talks to it over HTTP, exactly as it would to a real
- * provider.
+ * provider. It also publishes a daily statement of the payments it received, which the
+ * reconciliation module reads (with scenarios that make the statement disagree on
+ * purpose; see {@code docs/reconciliation.md}).
  *
  * <ul>
  *   <li>{@code simulator.domain} (internal) — the simulated payments and their scenarios.</li>

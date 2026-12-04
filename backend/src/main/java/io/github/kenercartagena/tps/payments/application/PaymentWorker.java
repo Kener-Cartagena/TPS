@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +18,9 @@ import org.springframework.stereotype.Component;
 public class PaymentWorker {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentWorker.class);
+
+    /** Logging context of a background attempt (a request already has its request id). */
+    static final String MDC_PAYMENT_ID = "paymentId";
 
     private final PaymentOutcomes outcomes;
     private final PaymentAttempts attempts;
@@ -38,10 +42,14 @@ public class PaymentWorker {
     public int runOnce() {
         List<UUID> due = outcomes.claimDue(properties.worker().batchSize());
         for (UUID paymentId : due) {
+            // Every log line of the attempt says which payment it is about.
+            MDC.put(MDC_PAYMENT_ID, paymentId.toString());
             try {
                 attempts.attempt(paymentId, null);
             } catch (RuntimeException ex) {
                 log.error("Attempt of payment {} failed; it will be retried when its lease ends", paymentId, ex);
+            } finally {
+                MDC.remove(MDC_PAYMENT_ID);
             }
         }
         return due.size();

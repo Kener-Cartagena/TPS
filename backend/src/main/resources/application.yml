@@ -6,7 +6,7 @@
 #   SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME, SPRING_DATASOURCE_PASSWORD
 # the JWT signing key through TPS_SECURITY_JWT_SECRET (see "Security" below), and the
 # payment provider keys through TPS_PAYMENTS_PROVIDER_API_KEY and TPS_SIMULATOR_API_KEY
-# (see "Payments" below).
+# (see "Payments" below; reconciliation reads statements with the first one).
 
 spring:
   application:
@@ -129,9 +129,28 @@ tps:
     # TPS_SIMULATOR_API_KEY. TPS itself is its client: use the same value as above.
     # How long the late answer of scenario ...9003 takes: longer than read-timeout.
     late-answer: 5s
+  # ---- Reconciliation (reconciliation module, ADR 0010) ---------------------------
+  reconciliation:
+    provider:
+      # Where the provider's statement API is. Unset: the simulator of this same
+      # application (http://localhost:<port>/simulator/v1), like tps.payments.provider.
+      # base-url: https://provider.example/simulator/v1
+      # The key TPS presents to read statements: by default, the same as for payments.
+      api-key: ${tps.payments.provider.api-key:}
+      connect-timeout: 1s
+      read-timeout: 10s
+    schedule:
+      # Reconciles the day before, every day (UTC), once its statement is complete.
+      enabled: true
+      cron: "0 30 0 * * *"
+    # A run still RUNNING after this was abandoned (its process stopped): the day can be
+    # reconciled again.
+    run-timeout: 10m
 
 # ---- Logging -----------------------------------------------------------------
 logging:
   pattern:
-    # Adds the request id (see RequestIdFilter) to every plain-text log line.
-    correlation: "[%X{requestId:-}] "
+    # Adds the request id (see RequestIdFilter) and the id of the authenticated user (see
+    # UserIdLoggingFilter) to every plain-text log line. The JSON logs of the prod profile
+    # include them as fields.
+    correlation: "[%X{requestId:-} %X{userId:-}] "

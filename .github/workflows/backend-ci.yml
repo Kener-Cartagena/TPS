@@ -16,7 +16,7 @@
 #                    the reviewed snapshot docs/api/openapi.json.
 #   smoke         -> starts the production image with PostgreSQL (docker compose) and
 #                    drives the real API: login, account, deposit, payments through the
-#                    simulated provider, balance.
+#                    simulated provider, a reconciliation with its statement, balance.
 #
 # build, docker and migrations run IN PARALLEL. api-contract has `needs: build`:
 # it waits for build, and only runs if build passed, because it uses a file build

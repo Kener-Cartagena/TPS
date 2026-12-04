@@ -23,6 +23,10 @@ class SimulatedPaymentTests {
             "HN00BANK00009004, UNAVAILABLE_TWICE",
             "HN00BANK00009005, REFUSE_REQUEST",
             "HN00BANK00009006, ALWAYS_UNAVAILABLE",
+            "HN00BANK00009007, APPROVED_ANSWER_LOST",
+            "HN00BANK00009008, SETTLED_DIFFERENT_AMOUNT",
+            "HN00BANK00009009, LISTED_TWICE",
+            "HN00BANK00009010, RETURNED_LATER",
             "9001HN00BANK0000, APPROVE"})
     void theLastDigitsOfTheBeneficiaryAccountChooseTheScenario(String account, Scenario expected) {
         assertThat(Scenario.of(account)).isEqualTo(expected);
@@ -88,6 +92,71 @@ class SimulatedPaymentTests {
         assertThat(payment.call(NOW)).isEqualTo(CallResult.REFUSED);
         assertThat(payment.getStatus()).isEqualTo(SimulatedStatus.FAILED);
         assertThat(payment.getReasonCode()).isEqualTo("UNSUPPORTED_BENEFICIARY_BANK");
+    }
+
+    @Test
+    void aLostAnswerHidesAPaymentTheProviderMade() {
+        SimulatedPayment payment = payment("HN00BANK00009007");
+
+        assertThat(payment.call(NOW)).isEqualTo(CallResult.ANSWER_LOST);
+        assertThat(payment.call(NOW)).isEqualTo(CallResult.ANSWER_LOST);
+        assertThat(payment.getStatus()).as("processed although never answered").isEqualTo(SimulatedStatus.APPROVED);
+    }
+
+    // ---- The daily statement ---------------------------------------------------------------
+
+    @Test
+    void aProcessedPaymentAppearsOnceInTheStatementAsItWasProcessed() {
+        SimulatedPayment payment = payment("HN00BANK00009001");
+        payment.call(NOW);
+
+        assertThat(payment.statementEntries()).singleElement().satisfies(entry -> {
+            assertThat(entry.paymentId()).isEqualTo(payment.getPaymentId());
+            assertThat(entry.reference()).isEqualTo("ref-1");
+            assertThat(entry.amount()).isEqualByComparingTo("10.00");
+            assertThat(entry.currency()).isEqualTo("HNL");
+            assertThat(entry.status()).isEqualTo("DECLINED");
+            assertThat(entry.reasonCode()).isEqualTo("BENEFICIARY_ACCOUNT_CLOSED");
+            assertThat(entry.receivedAt()).isEqualTo(NOW);
+        });
+    }
+
+    @Test
+    void aPaymentNeverProcessedIsNotInTheStatement() {
+        SimulatedPayment payment = payment("HN00BANK00009006");
+        payment.call(NOW);
+
+        assertThat(payment.statementEntries()).isEmpty();
+    }
+
+    @Test
+    void aPaymentWhoseAnswerWasLostIsInTheStatementAsApproved() {
+        SimulatedPayment payment = payment("HN00BANK00009007");
+        payment.call(NOW);
+
+        assertThat(payment.statementEntries()).extracting(StatementEntry::status).containsExactly("APPROVED");
+    }
+
+    @Test
+    void theStatementCanDisagreeWithWhatTheClientWasTold() {
+        SimulatedPayment otherAmount = payment("HN00BANK00009008");
+        SimulatedPayment twice = payment("HN00BANK00009009");
+        SimulatedPayment returned = payment("HN00BANK00009010");
+        for (SimulatedPayment payment : new SimulatedPayment[] {otherAmount, twice, returned}) {
+            assertThat(payment.call(NOW)).isEqualTo(CallResult.ANSWER);
+            assertThat(payment.getStatus()).isEqualTo(SimulatedStatus.APPROVED);
+        }
+
+        assertThat(otherAmount.statementEntries()).singleElement()
+                .satisfies(entry -> assertThat(entry.amount()).isEqualByComparingTo("11.00"));
+        assertThat(twice.statementEntries()).hasSize(2).allSatisfy(entry -> {
+            assertThat(entry.paymentId()).isEqualTo(twice.getPaymentId());
+            assertThat(entry.status()).isEqualTo("APPROVED");
+        });
+        assertThat(returned.statementEntries()).singleElement().satisfies(entry -> {
+            assertThat(entry.status()).isEqualTo("RETURNED");
+            assertThat(entry.reasonCode()).isEqualTo("FUNDS_RETURNED_BY_BENEFICIARY_BANK");
+        });
     }
 
     @Test

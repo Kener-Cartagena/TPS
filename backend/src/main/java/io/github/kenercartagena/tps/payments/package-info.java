@@ -10,6 +10,9 @@
  * {@code docs/payments.md}.
  *
  * <ul>
+ *   <li>{@code payments} (public) — {@link io.github.kenercartagena.tps.payments.PaymentReconciliation},
+ *       what the reconciliation module needs: the payments sent to the provider, and
+ *       settling them from the provider's statement (ADR 0010).</li>
  *   <li>{@code payments.domain} (internal) — payments, their provider attempts, error
  *       codes, persistence.</li>
  *   <li>{@code payments.application} (internal) — the payment use cases, the provider port
@@ -19,7 +22,7 @@
  * </ul>
  *
  * <p>The module sits on top of {@code transactions}, through its public API
- * ({@code PaymentTransactions}); nothing depends on it.
+ * ({@code PaymentTransactions}); the reconciliation module sits on top of it.
  */
 @ApplicationModule(displayName = "Payments",
         allowedDependencies = {"transactions", "identity", "shared :: error", "shared :: money", "shared :: web"})
