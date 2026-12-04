@@ -27,6 +27,10 @@
         <spring-modulith.version>2.2.0</spring-modulith.version>
         <springdoc-openapi.version>3.2.1</springdoc-openapi.version>
         <jacoco.version>0.8.16</jacoco.version>
+        <jqwik.version>1.10.2</jqwik.version>
+        <bucket4j.version>8.23.0</bucket4j.version>
+        <pitest.version>1.30.2</pitest.version>
+        <pitest-junit5-plugin.version>1.2.3</pitest-junit5-plugin.version>
         <!-- Base JVM args for tests; other plugins (e.g. JaCoCo) may extend it. -->
         <argLine/>
     </properties>
@@ -58,6 +62,18 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
+
+        <!-- Rate limiting of logins per client address: token buckets (Bucket4j), one per
+             address, kept in a bounded in-memory cache (Caffeine) -->
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j_jdk17-core</artifactId>
+            <version>${bucket4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
         </dependency>
 
         <!-- API documentation (OpenAPI 3 + Swagger UI) -->
@@ -152,6 +168,14 @@
             <artifactId>testcontainers-postgresql</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Property-based tests: the financial invariants are checked against thousands
+             of generated inputs, not only the examples someone thought of. -->
+        <dependency>
+            <groupId>net.jqwik</groupId>
+            <artifactId>jqwik</artifactId>
+            <version>${jqwik.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -196,8 +220,10 @@
             </plugin>
 
             <!-- Test coverage: the agent records coverage while tests run (it extends
-                 argLine); the report is written to target/site/jacoco/ during `verify`.
-                 No minimum threshold yet — a coverage gate is planned for Phase 8. -->
+                 argLine); during `verify` the report is written to target/site/jacoco/,
+                 then the build FAILS if coverage drops below the minimums (ADR 0012).
+                 The minimums sit a little under the actual coverage, so ordinary changes
+                 pass and a real drop does not: raise them as coverage grows. -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -216,7 +242,78 @@
                             <goal>report</goal>
                         </goals>
                     </execution>
+                    <!-- After the report, so a failing build still has one to look at. -->
+                    <execution>
+                        <id>check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.90</minimum>
+                                        </limit>
+                                        <limit>
+                                            <counter>BRANCH</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.80</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
                 </executions>
+            </plugin>
+
+            <!-- Mutation testing (PIT). Never part of the normal build: it runs on demand
+                 and weekly in CI (extended-checks.yml). It changes the code on purpose (e.g.
+                 `>` into `>=`, a `return true` into `return false`) and reruns the tests:
+                 a change no test notices ("survived") points at a rule nobody checks.
+                 Scope: the domain rules of money, the ledger, transactions and payments,
+                 with their fast unit tests only (no Spring, no database).
+                 Run: ./mvnw test-compile org.pitest:pitest-maven:mutationCoverage
+                 Report: target/pit-reports/index.html -->
+            <plugin>
+                <groupId>org.pitest</groupId>
+                <artifactId>pitest-maven</artifactId>
+                <version>${pitest.version}</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.pitest</groupId>
+                        <artifactId>pitest-junit5-plugin</artifactId>
+                        <version>${pitest-junit5-plugin.version}</version>
+                    </dependency>
+                </dependencies>
+                <configuration>
+                    <targetClasses>
+                        <param>io.github.kenercartagena.tps.shared.money.*</param>
+                        <param>io.github.kenercartagena.tps.ledger.domain.*</param>
+                        <param>io.github.kenercartagena.tps.transactions.TransactionStatus</param>
+                        <param>io.github.kenercartagena.tps.transactions.domain.*</param>
+                        <param>io.github.kenercartagena.tps.payments.application.RetryPolicy</param>
+                        <param>io.github.kenercartagena.tps.payments.application.ProviderAnswer*</param>
+                    </targetClasses>
+                    <targetTests>
+                        <param>io.github.kenercartagena.tps.shared.money.*</param>
+                        <param>io.github.kenercartagena.tps.ledger.domain.*</param>
+                        <param>io.github.kenercartagena.tps.transactions.domain.*</param>
+                        <param>io.github.kenercartagena.tps.payments.application.RetryPolicyTests</param>
+                        <param>io.github.kenercartagena.tps.payments.provider.ProviderAnswerClassificationTests</param>
+                    </targetTests>
+                    <outputFormats>
+                        <param>HTML</param>
+                        <param>XML</param>
+                    </outputFormats>
+                    <timestampedReports>false</timestampedReports>
+                    <threads>4</threads>
+                </configuration>
             </plugin>
         </plugins>
     </build>
