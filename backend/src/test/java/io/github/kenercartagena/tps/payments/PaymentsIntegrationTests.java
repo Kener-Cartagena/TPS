@@ -2,6 +2,7 @@ package io.github.kenercartagena.tps.payments;
 
 import static io.github.kenercartagena.tps.payments.PaymentsApi.ALWAYS_UNAVAILABLE;
 import static io.github.kenercartagena.tps.payments.PaymentsApi.ANSWERS_LATE;
+import static io.github.kenercartagena.tps.payments.PaymentsApi.ANSWER_LOST;
 import static io.github.kenercartagena.tps.payments.PaymentsApi.APPROVES;
 import static io.github.kenercartagena.tps.payments.PaymentsApi.DECLINES;
 import static io.github.kenercartagena.tps.payments.PaymentsApi.PAYMENTS;
@@ -245,6 +246,25 @@ class PaymentsIntegrationTests {
                         tuple("UNKNOWN", 503),
                         tuple("APPROVED", 200));
         transactions.assertBalance(operator, account, "60.00");
+    }
+
+    /** The provider paid, but TPS never hears it: only reconciliation can tell (Phase 7). */
+    @Test
+    void aLostAnswerIsUnknownAndKeepsTheMoneyOnHold() {
+        AccountRef account = accountWith("100.00");
+        UUID id = api.pay(operator, newKey(), payment(account.id(), "40.00", ANSWER_LOST))
+                .expectStatus().isAccepted()
+                .expectBody(PaymentBody.class).returnResult().getResponseBody().id();
+
+        api.retryNow(id);
+
+        PaymentBody payment = api.get(operator, id);
+        assertThat(payment.status()).isEqualTo("PENDING");
+        assertThat(api.attempts(operator, id)).extracting(AttemptBody::outcome, AttemptBody::httpStatus,
+                        AttemptBody::code)
+                .containsExactly(tuple("UNKNOWN", 504, "GATEWAY_TIMEOUT"), tuple("UNKNOWN", 504, "GATEWAY_TIMEOUT"));
+        assertThat(api.providerCalls(id)).isEqualTo(2);
+        transactions.assertBalances(operator, account, "100.00", "60.00");
     }
 
     /** Giving up must never release money that may have been paid. */

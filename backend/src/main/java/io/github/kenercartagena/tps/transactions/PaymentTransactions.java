@@ -1,6 +1,8 @@
 package io.github.kenercartagena.tps.transactions;
 
 import io.github.kenercartagena.tps.shared.error.ErrorCode;
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
@@ -53,6 +55,12 @@ public interface PaymentTransactions {
      *         {@code TRANSACTION_NOT_FOUND} if there is no such transaction
      */
     PaymentTransaction get(UUID transactionId);
+
+    /**
+     * The payment transactions with these ids, in no particular order; ids of no payment
+     * are left out.
+     */
+    List<PaymentTransaction> getAll(Collection<UUID> transactionIds);
 
     /**
      * One page of payment transactions, newest first.
