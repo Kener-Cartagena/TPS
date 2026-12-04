@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import org.hibernate.annotations.DynamicUpdate;
@@ -128,6 +129,31 @@ public class SimulatedPayment {
                 yield CallResult.REFUSED;
             }
             case ALWAYS_UNAVAILABLE -> CallResult.UNAVAILABLE;
+            case APPROVED_ANSWER_LOST -> {
+                decide(SimulatedStatus.APPROVED, null);
+                yield CallResult.ANSWER_LOST;
+            }
+            case SETTLED_DIFFERENT_AMOUNT, LISTED_TWICE, RETURNED_LATER -> decide(SimulatedStatus.APPROVED, null);
+        };
+    }
+
+    /**
+     * How the payment appears in the daily statement of the day it was received: none
+     * while nothing was decided (the provider failed before processing it), once
+     * otherwise; scenarios {@code 9008}-{@code 9010} make the statement disagree with what
+     * the client was told.
+     */
+    public List<StatementEntry> statementEntries() {
+        if (status == null) {
+            return List.of();
+        }
+        StatementEntry entry = new StatementEntry(paymentId, reference, amount, currency, status.name(),
+                reasonCode, createdAt);
+        return switch (scenario) {
+            case SETTLED_DIFFERENT_AMOUNT -> List.of(entry.withAmount(amount.add(BigDecimal.ONE)));
+            case LISTED_TWICE -> List.of(entry, entry);
+            case RETURNED_LATER -> List.of(entry.returned("FUNDS_RETURNED_BY_BENEFICIARY_BANK"));
+            default -> List.of(entry);
         };
     }
 
@@ -149,7 +175,12 @@ public class SimulatedPayment {
         /** {@code 503}: the provider is unavailable; nothing was processed. */
         UNAVAILABLE,
         /** {@code 422}: the request is refused; it will never be processed. */
-        REFUSED
+        REFUSED,
+        /**
+         * {@code 504}: the payment was processed, but the answer is lost on its way back,
+         * as when a gateway times out after the provider did its job.
+         */
+        ANSWER_LOST
     }
 
     public String getReference() {
