@@ -21,6 +21,17 @@ spring:
       # Named pool: easier to identify in logs and metrics.
       pool-name: tps-pool
       maximum-pool-size: 10
+      # Fail fast when the database is unreachable: a request waits at most this long for
+      # a connection, then gets 503 SERVICE_UNAVAILABLE (nothing saved, safe to retry)
+      # instead of hanging. Hikari's default is 30 s. In milliseconds.
+      connection-timeout: 5000
+      validation-timeout: 2000
+      data-source-properties:
+        # PostgreSQL driver, in seconds: give up connecting after 5 s, and give up on a
+        # connection that stops answering after 30 s (no TPS query takes that long; the
+        # default waits forever, e.g. on a database that froze or a network that dropped).
+        connectTimeout: 5
+        socketTimeout: 30
 
   jpa:
     # Flyway owns the schema; Hibernate only checks that entities match it.
@@ -73,8 +84,13 @@ springdoc:
     enabled: true
     path: /swagger-ui.html
 
-# ---- Security (identity module, ADR 0005) -------------------------------------
 tps:
+  # ---- What a request may send (shared module, ADR 0012) ------------------------
+  api:
+    # Larger bodies are refused with 413 PAYLOAD_TOO_LARGE before they are read. Every
+    # TPS request is a small JSON document; this leaves plenty of room.
+    max-request-body: 64KB
+  # ---- Security (identity module, ADR 0005) -------------------------------------
   security:
     jwt:
       # Required, no default: Base64 key of at least 256 bits, from TPS_SECURITY_JWT_SECRET.
@@ -87,6 +103,12 @@ tps:
       # Consecutive failed logins that lock the account, and for how long.
       max-attempts: 5
       lockout: 15m
+      # Logins accepted from one client address (IP), successful or not, per period;
+      # more get 429 RATE_LIMITED. Behind a reverse proxy, the address is the proxy's
+      # unless forwarded headers are trusted (to be configured with the deployment).
+      rate-limit:
+        attempts: 20
+        period: 1m
     # First administrator, created only if the database has no users. In production
     # set TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME / _PASSWORD for the first start only.
     # bootstrap.admin: { username, password, full-name }

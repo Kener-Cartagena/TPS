@@ -11,7 +11,9 @@ import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.context.annotation.Import;
 
 /**
@@ -20,7 +22,8 @@ import org.springframework.context.annotation.Import;
  * CHECK constraints are evaluated before foreign keys, so the referenced rows need not
  * exist: the CHECK under test is what rejects the row ({@code 23514}).
  */
-@SpringBootTest
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@AutoConfigureRestTestClient
 @Import(TestcontainersConfiguration.class)
 class AccountsDatabaseConstraintsTests {
 

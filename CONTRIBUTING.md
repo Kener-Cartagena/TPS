@@ -27,11 +27,15 @@ reasoning behind it is recorded in
    `main` as the base: change it to `develop` before creating the pull request
    (or later with **Edit** next to its title). Fill in the PR template.
 5. Merge once the checks are green. Required: *Build and test*, *Build
-   Docker image*, *Migration guard*, *API contract* and *Smoke test*
-   (**Backend CI**), and on
+   Docker image*, *Migration guard*, *API contract*, *Smoke test* and *Image
+   scan* (**Backend CI**), and on
    `main` also *Branch policy* (**Branch policy**: only `develop` can be merged
    into `main`). Also review the **Security** workflow (*CodeQL* and
-   *Dependency review*).
+   *Dependency review*). On a pull request into `main` (a release), also read the
+   **Extended checks** before merging: *Security scan (ZAP)*, *Performance
+   baseline (k6)* and *Mutation testing (PIT)*. They are not required (they also
+   run on a schedule, with no pull request to block), so a red one is a decision
+   for a person: fix it first, or explain in the pull request why it can wait.
 6. When a phase is complete, release it:
    1. On a `release/vX.Y.Z` branch from `develop`, set the version in
       `backend/pom.xml` to `X.Y.Z` (without `-SNAPSHOT`) and merge it into
@@ -94,6 +98,13 @@ by hyphens, e.g. `feature/phase-3-accounts-ledger`.
 - Log lines that operations may alert on use SLF4J key-value pairs with a stable
   `event` name (e.g. `payment.retries_exhausted`); never log secrets or personal
   documents.
+- Tests follow [docs/testing.md](docs/testing.md): a rule that must hold for every
+  input gets a property-based test (jqwik, classes named `*PropertyTests`); an
+  integration test uses exactly the shared annotations
+  (`@SpringBootTest(webEnvironment = RANDOM_PORT)`, `@AutoConfigureRestTestClient`,
+  `@Import(TestcontainersConfiguration.class)`), so it reuses the one Spring context
+  and database instead of starting new ones; a new public endpoint is added on purpose
+  to the list in `EndpointExposureTests`.
 - Schema changes are new Flyway migrations; merged migrations are never edited
   — see [ADR 0002](docs/adr/0002-postgresql-and-flyway.md). The *Migration
   guard* check enforces it: it fails if a merged migration is modified, deleted
@@ -105,4 +116,6 @@ by hyphens, e.g. `feature/phase-3-accounts-ledger`.
   ledger journal entries — see [docs/ledger.md](docs/ledger.md).
 - Formatting follows [.editorconfig](.editorconfig) (4 spaces, LF line endings).
 - Never commit secrets or `.env` files. Use `.env.example` for documented
-  placeholders.
+  placeholders. GitHub's secret scanning with push protection is enabled for the
+  repository (**Settings → Code security**): a push that contains a known kind of
+  secret (a token, a private key) is refused before it reaches GitHub.

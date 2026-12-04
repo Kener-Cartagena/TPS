@@ -6,7 +6,7 @@ package io.github.kenercartagena.tps.shared.error;
  */
 public enum CommonErrorCode implements ErrorCode {
 
-    /** The request body or parameters failed Bean Validation. */
+    /** The request body or parameters failed Bean Validation, or the body has an unknown field. */
     VALIDATION_FAILED,
     /** The request body could not be read (malformed JSON, wrong types). */
     MALFORMED_REQUEST,
@@ -25,6 +25,15 @@ public enum CommonErrorCode implements ErrorCode {
     METHOD_NOT_ALLOWED,
     NOT_ACCEPTABLE,
     UNSUPPORTED_MEDIA_TYPE,
+    /** The request body is larger than the API accepts. */
+    PAYLOAD_TOO_LARGE,
+    /** Too many requests in too short a time; retry after the time in {@code Retry-After}. */
+    RATE_LIMITED,
+    /**
+     * TPS cannot serve the request right now (its database is unreachable). Nothing was
+     * saved; retry after the time in {@code Retry-After}, with the same idempotency key.
+     */
+    SERVICE_UNAVAILABLE,
     /** An unexpected server-side failure. Details are logged, never returned. */
     INTERNAL_ERROR,
     /** Fallback for any other HTTP error status. */

@@ -182,6 +182,20 @@ class JournalEntryPostingTests {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void ledgerAccountNamesHaveAtMost100Characters() {
+        String longest = "N".repeat(100);
+
+        LedgerAccount account = LedgerAccount.open("NAMED", longest, LedgerAccountType.ASSET, Currency.HNL, true, NOW);
+
+        assertThat(account.getName()).isEqualTo(longest);
+        assertThat(account.isNegativeBalanceAllowed()).isTrue();
+        assertThat(account("STRICT", LedgerAccountType.LIABILITY, Currency.HNL, false).isNegativeBalanceAllowed())
+                .isFalse();
+        assertThatThrownBy(() -> LedgerAccount.open("NAMED", longest + "N", LedgerAccountType.ASSET, Currency.HNL,
+                true, NOW)).isInstanceOf(IllegalArgumentException.class);
+    }
+
     // ---- Helpers -------------------------------------------------------------------
 
     private JournalEntry post(JournalLine... lines) {

@@ -6,6 +6,12 @@
 # exactly the same configuration), so the build stays fast.
 
 tps:
+  security:
+    login:
+      rate-limit:
+        # Every test logs in from the same address, many times a minute. The limit itself
+        # is tested on its own (LoginRateLimiterTests).
+        attempts: 100000
   payments:
     provider:
       # The simulator's late answer must outlast this, and a timeout test waits for it.

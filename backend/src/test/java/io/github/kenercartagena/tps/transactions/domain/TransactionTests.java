@@ -233,6 +233,32 @@ class TransactionTests {
         assertThat(deposit.getRejectionDetail()).hasSize(Transaction.MAX_REJECTION_DETAIL_LENGTH);
     }
 
+    /** Exactly at the limit is accepted, one more character is not (it fits its column). */
+    @Test
+    void aDescriptionHasAtMost200Characters() {
+        String longest = "d".repeat(Transaction.MAX_DESCRIPTION_LENGTH);
+
+        assertThat(create(TransactionType.DEPOSIT, null, ACCOUNT, null, longest).getDescription())
+                .isEqualTo(longest);
+        assertThatThrownBy(() -> create(TransactionType.DEPOSIT, null, ACCOUNT, null, longest + "d"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aRejectionCodeHasAtMost50Characters() {
+        String longest = "C".repeat(Transaction.MAX_REJECTION_CODE_LENGTH);
+        Transaction accepted = saved(deposit("10.00"));
+        accepted.start(ACTOR, NOW);
+        Transaction refused = saved(deposit("10.00"));
+        refused.start(ACTOR, NOW);
+
+        accepted.reject(longest, "Refused", ACTOR, NOW);
+
+        assertThat(accepted.getRejectionCode()).isEqualTo(longest);
+        assertThatThrownBy(() -> refused.reject(longest + "C", "Refused", ACTOR, NOW))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
     // ---- Helpers -------------------------------------------------------------------
 
     private static Transaction deposit(String amount) {
