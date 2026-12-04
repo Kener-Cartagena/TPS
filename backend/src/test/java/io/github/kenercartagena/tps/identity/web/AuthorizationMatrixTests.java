@@ -81,7 +81,7 @@ class AuthorizationMatrixTests {
         given(userService.list(anyInt(), anyInt())).willReturn(new PageImpl<>(List.of(user)));
         given(userService.changeRole(any(), any(), any())).willReturn(user);
         given(userService.changeStatus(any(), any(), any())).willReturn(user);
-        given(authenticationService.login(any(), any()))
+        given(authenticationService.login(any(), any(), any()))
                 .willReturn(new IssuedToken("token", Instant.now().plusSeconds(1800), 1800));
     }
 

@@ -141,7 +141,8 @@ class JwtTokenTests {
     private static SecurityProperties properties(String secret, String issuer) {
         return new SecurityProperties(
                 new SecurityProperties.Jwt(secret, issuer, Duration.ofMinutes(30)),
-                new SecurityProperties.Login(5, Duration.ofMinutes(15)),
+                new SecurityProperties.Login(5, Duration.ofMinutes(15),
+                        new SecurityProperties.RateLimit(20, Duration.ofMinutes(1))),
                 null);
     }
 }

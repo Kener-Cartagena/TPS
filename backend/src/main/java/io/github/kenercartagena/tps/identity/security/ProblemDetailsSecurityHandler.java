@@ -9,12 +9,15 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.firewall.RequestRejectedException;
+import org.springframework.security.web.firewall.RequestRejectedHandler;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * Writes the {@code 401}/{@code 403} responses of the security filter chain in the same
- * RFC 9457 format as every other error.
+ * Writes the {@code 401}/{@code 403} responses of the security filter chain, and the
+ * {@code 400} of requests its firewall refuses, in the same RFC 9457 format as every other
+ * error.
  *
  * <p>Security filters run before Spring MVC, so the global exception handler would never
  * see these failures. This class hands them to Spring MVC's {@link HandlerExceptionResolver},
@@ -32,7 +35,8 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * describe the token in detail.
  */
 @Component
-class ProblemDetailsSecurityHandler implements AuthenticationEntryPoint, AccessDeniedHandler {
+class ProblemDetailsSecurityHandler implements AuthenticationEntryPoint, AccessDeniedHandler,
+        RequestRejectedHandler {
 
     static final String NO_TOKEN = "Bearer";
     static final String INVALID_TOKEN = "Bearer error=\"invalid_token\"";
@@ -56,6 +60,13 @@ class ProblemDetailsSecurityHandler implements AuthenticationEntryPoint, AccessD
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
             AccessDeniedException exception) {
+        exceptionResolver.resolveException(request, response, null, exception);
+    }
+
+    /** A request the firewall refused ({@code 400}), e.g. a URL with an encoded NUL. */
+    @Override
+    public void handle(HttpServletRequest request, HttpServletResponse response,
+            RequestRejectedException exception) {
         exceptionResolver.resolveException(request, response, null, exception);
     }
 }

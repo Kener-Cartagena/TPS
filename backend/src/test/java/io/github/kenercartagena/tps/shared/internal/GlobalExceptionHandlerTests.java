@@ -10,23 +10,28 @@ import io.github.kenercartagena.tps.shared.error.ConflictException;
 import io.github.kenercartagena.tps.shared.error.ErrorCode;
 import io.github.kenercartagena.tps.shared.error.ExternalServiceException;
 import io.github.kenercartagena.tps.shared.error.ResourceNotFoundException;
+import io.github.kenercartagena.tps.shared.error.TooManyRequestsException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -99,6 +104,77 @@ class GlobalExceptionHandlerTests {
                 .exchange();
 
         assertProblem(result, HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST");
+    }
+
+    /** Bodies are strict: a typo must not silently lose a value. */
+    @Test
+    void unknownFieldInTheBodyIsAValidationErrorNamingTheField() {
+        MvcTestResult result = mvc.post().uri(BASE + "/validation").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name": "ok", "amount": 5, "ammount": 6}
+                        """)
+                .exchange();
+
+        assertProblem(result, HttpStatus.BAD_REQUEST, "VALIDATION_FAILED");
+        assertThat(result).bodyJson().extractingPath("$.errors[0].field").isEqualTo("ammount");
+        assertThat(result).bodyJson().extractingPath("$.errors[0].message").isEqualTo("is not a known field");
+        assertThat(result).bodyText().doesNotContain("SampleRequest").doesNotContain("tools.jackson");
+    }
+
+    @Test
+    void unknownFieldInsideANestedObjectIsNamedWithItsPath() {
+        MvcTestResult result = mvc.post().uri(BASE + "/nested").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"sample": {"name": "ok", "amount": 5, "colour": "red"}}
+                        """)
+                .exchange();
+
+        assertProblem(result, HttpStatus.BAD_REQUEST, "VALIDATION_FAILED");
+        assertThat(result).bodyJson().extractingPath("$.errors[0].field").isEqualTo("sample.colour");
+    }
+
+    @Test
+    void bodyOverTheLimitIsRefusedWith413BeforeItIsRead() {
+        MvcTestResult result = mvc.post().uri(BASE + "/validation").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"" + "x".repeat(70 * 1024) + "\", \"amount\": 5}")
+                .exchange();
+
+        assertProblem(result, HttpStatus.CONTENT_TOO_LARGE, "PAYLOAD_TOO_LARGE");
+        assertThat(result).bodyJson().extractingPath("$.detail")
+                .isEqualTo("The request body is larger than the 65536 bytes the API accepts.");
+    }
+
+    @Test
+    void bodyUnderTheLimitIsAccepted() {
+        MvcTestResult result = mvc.post().uri(BASE + "/validation").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\": \"" + "x".repeat(60 * 1024) + "\", \"amount\": 5}")
+                .exchange();
+
+        assertThat(result).hasStatusOk();
+    }
+
+    @Test
+    void tooManyRequestsReturns429WithRetryAfterInWholeSeconds() {
+        MvcTestResult result = mvc.get().uri(BASE + "/too-many-requests").exchange();
+
+        assertProblem(result, HttpStatus.TOO_MANY_REQUESTS, "SAMPLE_RATE_LIMITED");
+        assertThat(result).hasHeader("Retry-After", "13");
+    }
+
+    /** No connection in time: nothing was saved, so the client may retry later. */
+    @Test
+    void unreachableDatabaseReturns503WithoutInternalDetails() {
+        for (String path : new String[] {"/no-transaction", "/no-connection"}) {
+            MvcTestResult result = mvc.get().uri(BASE + path).exchange();
+
+            assertProblem(result, HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE");
+            assertThat(result).hasHeader("Retry-After", "5");
+            assertThat(result).bodyText().doesNotContain("secret-database-detail").doesNotContain("jdbc");
+        }
     }
 
     @Test
@@ -254,7 +330,7 @@ class GlobalExceptionHandlerTests {
 
     enum TestErrorCode implements ErrorCode {
         SAMPLE_NOT_FOUND, SAMPLE_RULE_BROKEN, SAMPLE_CONFLICT, SAMPLE_BAD_CREDENTIALS,
-        SAMPLE_PROVIDER_FAILED;
+        SAMPLE_PROVIDER_FAILED, SAMPLE_RATE_LIMITED;
 
         @Override
         public String code() {
@@ -265,6 +341,9 @@ class GlobalExceptionHandlerTests {
     record SampleRequest(@NotBlank String name, @NotNull @Positive BigDecimal amount) {
     }
 
+    record NestedRequest(@Valid @NotNull SampleRequest sample) {
+    }
+
     @RestController
     @RequestMapping(BASE)
     static class ErrorTestController {
@@ -272,6 +351,28 @@ class GlobalExceptionHandlerTests {
         @PostMapping("/validation")
         SampleRequest validation(@Valid @RequestBody SampleRequest request) {
             return request;
+        }
+
+        @PostMapping("/nested")
+        NestedRequest nested(@Valid @RequestBody NestedRequest request) {
+            return request;
+        }
+
+        @GetMapping("/too-many-requests")
+        void tooManyRequests() {
+            throw new TooManyRequestsException(TestErrorCode.SAMPLE_RATE_LIMITED, "Slow down.",
+                    Duration.ofMillis(12_300));
+        }
+
+        @GetMapping("/no-transaction")
+        void noTransaction() {
+            throw new CannotCreateTransactionException("secret-database-detail jdbc:postgresql://db");
+        }
+
+        @GetMapping("/no-connection")
+        void noConnection() {
+            throw new CannotGetJdbcConnectionException("secret-database-detail",
+                    new SQLException("jdbc connection refused"));
         }
 
         @GetMapping("/parameter")

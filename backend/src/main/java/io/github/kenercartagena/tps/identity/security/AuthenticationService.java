@@ -37,21 +37,30 @@ public class AuthenticationService {
     private static final Logger log = LoggerFactory.getLogger(AuthenticationService.class);
 
     private final AuthenticationManager passwordAuthentication;
+    private final LoginRateLimiter rateLimiter;
     private final LoginAttemptTracker loginAttempts;
     private final JwtTokenIssuer tokenIssuer;
 
     AuthenticationService(UserRepository users, PasswordEncoder passwordEncoder, Clock clock,
-            LoginAttemptTracker loginAttempts, JwtTokenIssuer tokenIssuer) {
+            LoginRateLimiter rateLimiter, LoginAttemptTracker loginAttempts, JwtTokenIssuer tokenIssuer) {
         DaoAuthenticationProvider provider =
                 new DaoAuthenticationProvider(new UserAccountDetailsService(users, clock));
         provider.setPasswordEncoder(passwordEncoder);
         this.passwordAuthentication = new ProviderManager(provider);
+        this.rateLimiter = rateLimiter;
         this.loginAttempts = loginAttempts;
         this.tokenIssuer = tokenIssuer;
     }
 
-    /** @throws AuthenticationFailedException with {@code INVALID_CREDENTIALS} */
-    public IssuedToken login(String username, String password) {
+    /**
+     * @param clientAddress the address the login comes from, for the rate limit
+     * @throws io.github.kenercartagena.tps.shared.error.TooManyRequestsException with
+     *         {@code RATE_LIMITED} if the address attempted too many logins; the credentials
+     *         are not checked then
+     * @throws AuthenticationFailedException with {@code INVALID_CREDENTIALS}
+     */
+    public IssuedToken login(String username, String password, String clientAddress) {
+        rateLimiter.check(clientAddress);
         String normalized = Usernames.normalize(username);
         UserAccountDetails user;
         try {

@@ -41,8 +41,16 @@ public record SecurityProperties(
     /**
      * @param maxAttempts consecutive failed logins that lock the account
      * @param lockout     how long the account stays locked
+     * @param rateLimit   logins accepted from one client address
      */
-    public record Login(@Min(1) int maxAttempts, @NotNull Duration lockout) {
+    public record Login(@Min(1) int maxAttempts, @NotNull Duration lockout, @Valid @NotNull RateLimit rateLimit) {
+    }
+
+    /**
+     * @param attempts logins (successful or not) one client address may attempt per period
+     * @param period   the time in which the attempts refill completely
+     */
+    public record RateLimit(@Min(1) int attempts, @NotNull Duration period) {
     }
 
     /** Creates the first administrator when the database has no users at all. */
