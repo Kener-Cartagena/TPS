@@ -8,6 +8,7 @@ import io.github.kenercartagena.tps.transactions.application.TransactionEngine;
 import io.github.kenercartagena.tps.transactions.application.TransactionView;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -42,6 +43,8 @@ class TransferController {
                     + "not at all. The accounts must be different (400). " + OperationDocs.OUTCOMES
                     + " Rule codes: INSUFFICIENT_FUNDS, " + OperationDocs.ACCOUNT_RULES
                     + ". Requires TRANSFER_EXECUTE.")
+    @ApiResponse(responseCode = "201", description = "The transaction, COMPLETED; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<TransactionView> transfer(@AuthenticationPrincipal Jwt token,
             @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = OperationDocs.KEY_DESCRIPTION)
             @Pattern(regexp = IdempotencyKey.FORMAT, message = OperationDocs.INVALID_KEY)

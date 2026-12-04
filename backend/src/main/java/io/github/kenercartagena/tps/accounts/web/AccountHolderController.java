@@ -7,6 +7,7 @@ import io.github.kenercartagena.tps.identity.CurrentUser;
 import io.github.kenercartagena.tps.identity.Permissions;
 import io.github.kenercartagena.tps.shared.web.ApiPaths;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -49,6 +50,8 @@ class AccountHolderController {
     @Operation(summary = "Register an account holder", description = """
             A person (DNI, RTN or passport) or a business (RTN). One holder per identity \
             document. Requires ACCOUNT_MANAGE.""")
+    @ApiResponse(responseCode = "201", description = "The holder, registered; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<AccountHolderView> register(@AuthenticationPrincipal Jwt token,
             @Valid @RequestBody RegisterAccountHolderRequest request) {
         AccountHolderView holder = holders.register(request.toCommand(), CurrentUser.id(token));

@@ -1,0 +1,150 @@
+# =============================================================================
+# Deploy — puts a published version of TPS on the public demo, and checks it.
+#
+# Two ways to start it:
+#   - release.yml calls it after publishing a new version's image (`workflow_call`):
+#     pushing the tag v0.10.0 deploys 0.10.0;
+#   - by hand, from the Actions tab ("Run workflow", `workflow_dispatch`), with any
+#     version already published: to deploy again, or to ROLL BACK to an earlier
+#     version when the new one misbehaves. A rollback is just a deploy of an older
+#     image: nothing is rebuilt.
+#
+# Steps:
+#   1. checks that the image ghcr.io/<owner>/tps-backend:<version> exists and is public
+#      (the hosting platform pulls it without credentials);
+#   2. asks the platform (Render) to deploy that image, through its deploy hook;
+#   3. waits until the demo answers with that version (the platform starts the new
+#      container, waits for its health check, then switches traffic to it), and runs
+#      the smoke test against it: health, https links, and every demo scenario
+#      (scripts/demo.sh), which also creates the demo users and leaves demo data.
+#
+# Where the settings live (docs/deployment.md):
+#   GitHub environment `production` (Settings -> Environments):
+#     secret   RENDER_DEPLOY_HOOK_URL   the platform's deploy hook (it deploys anything:
+#                                       a secret, never printed)
+#     secret   DEMO_ADMIN_PASSWORD      the demo's administrator (never published)
+#     variable DEMO_URL                 e.g. https://tps-demo.onrender.com
+#     variable DEMO_ADMIN_USERNAME      the demo's administrator
+#     variable DEMO_OPERATOR_PASSWORD   } the demo users' passwords: published in the
+#     variable DEMO_AUDITOR_PASSWORD    } README on purpose, so they are variables
+#   The environment's deployment rule allows only the `main` branch and `v*` tags, so a
+#   feature branch can never deploy.
+#
+# New concepts compared to the other workflows:
+#   - `workflow_call`: this workflow is also a reusable job that other workflows run.
+#   - `environment`: the job runs "in" the production environment: it gets that
+#     environment's secrets and variables, obeys its protection rules, and GitHub
+#     records a deployment (repository page -> Deployments) with the demo's URL.
+#   - `concurrency` without cancelling: two deploys never overlap, and none is cut off.
+# =============================================================================
+
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'The version to deploy, e.g. 0.10.0'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'A published version to deploy, e.g. 0.10.0 (an earlier one rolls back)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One deployment at a time; a running one is never cancelled half-way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to the demo
+    runs-on: ubuntu-latest
+    # The platform's free plan may need a few minutes to start the new container.
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: ${{ vars.DEMO_URL }}
+
+    env:
+      # User input: only ever used through this variable, and checked first.
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - name: Check the version
+        env:
+          DEMO_URL: ${{ vars.DEMO_URL }}
+        run: |
+          if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=Deploy::${VERSION} is not a version (MAJOR.MINOR.PATCH, without the v)."
+            exit 1
+          fi
+          if [[ -z "${DEMO_URL}" ]]; then
+            echo "::error title=Deploy::The production environment has no DEMO_URL variable (docs/deployment.md)."
+            exit 1
+          fi
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tps-backend:${VERSION}" >> "${GITHUB_ENV}"
+
+      # Without logging in, like the platform will: a private or missing image fails here,
+      # with a clear message, instead of as a failed deploy on the platform.
+      - name: Check that the image is published and public
+        run: |
+          if ! docker buildx imagetools inspect "${IMAGE}" > /dev/null; then
+            echo "::error title=Deploy::${IMAGE} cannot be pulled anonymously. Was version ${VERSION} released? Is the package public (docs/deployment.md)?"
+            exit 1
+          fi
+          echo "Image ${IMAGE} found."
+
+      # The deploy hook is a secret URL: calling it starts a deploy. imgURL says which
+      # image (URL-encoded). The hook answers at once; the deploy runs on the platform.
+      - name: Ask the platform to deploy
+        env:
+          DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          if [[ -z "${DEPLOY_HOOK}" ]]; then
+            echo "::error title=Deploy::The production environment has no RENDER_DEPLOY_HOOK_URL secret (docs/deployment.md)."
+            exit 1
+          fi
+          image_param="$(jq -rn --arg v "${IMAGE}" '$v | @uri')"
+          curl --silent --show-error --fail-with-body --max-time 30 --request POST \
+            "${DEPLOY_HOOK}&imgURL=${image_param}" > /dev/null
+          echo "Deploy of ${IMAGE} requested."
+
+      - name: Check out the scripts
+        uses: actions/checkout@v7
+
+      # Waits (up to 15 minutes) until the demo reports the new version, then checks it
+      # the way a client would. The demo users are created on the first deploy.
+      - name: Check the deployed version
+        env:
+          BASE_URL: ${{ vars.DEMO_URL }}
+          EXPECTED_VERSION: ${{ inputs.version }}
+          WAIT_SECONDS: '900'
+          ADMIN_USERNAME: ${{ vars.DEMO_ADMIN_USERNAME }}
+          ADMIN_PASSWORD: ${{ secrets.DEMO_ADMIN_PASSWORD }}
+          OPERATOR_PASSWORD: ${{ vars.DEMO_OPERATOR_PASSWORD }}
+          AUDITOR_PASSWORD: ${{ vars.DEMO_AUDITOR_PASSWORD }}
+        run: bash .github/scripts/smoke-test.sh
+
+      - name: Summary
+        if: ${{ always() }}
+        env:
+          OUTCOME: ${{ job.status }}
+          DEMO_URL: ${{ vars.DEMO_URL }}
+        run: |
+          {
+            echo "## Deploy"
+            echo
+            if [[ "${OUTCOME}" == success ]]; then
+              echo "✅ Version \`${VERSION}\` is live at ${DEMO_URL} ([Swagger UI](${DEMO_URL}/swagger-ui.html))."
+            else
+              echo "❌ The deploy of \`${VERSION}\` failed. If the platform switched to it anyway, roll back:"
+              echo "Actions -> Deploy -> Run workflow, with the previous version."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"

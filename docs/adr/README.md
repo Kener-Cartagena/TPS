@@ -18,6 +18,7 @@ accepted — if a decision changes, a new ADR supersedes the old one.
 | [0010](0010-reconciliation-with-provider-statements.md) | Reconciliation with the provider's statements | Accepted |
 | [0011](0011-audit-trail-and-operational-logs.md) | Audit trail and operational logs | Accepted |
 | [0012](0012-testing-strategy-quality-gates-and-hardening.md) | Testing strategy, quality gates and hardening | Accepted |
+| [0013](0013-deployment-and-continuous-delivery.md) | Deployment and continuous delivery | Accepted |
 
 New ADRs: copy the structure of an existing one, use the next number, and add
 it to this table.

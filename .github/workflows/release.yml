@@ -1,30 +1,47 @@
 # =============================================================================
-# Release — publishes a GitHub Release when a version tag is pushed.
+# Release — publishes a version and deploys it, when a version tag is pushed.
 #
 # The release flow (CONTRIBUTING.md, step 6) ends with an annotated tag on `main`,
-# e.g. v0.8.0. Pushing that tag starts this workflow, which:
+# e.g. v0.10.0. Pushing that tag starts this workflow. Its three jobs run one after the
+# other (`needs`), each only if the one before passed:
 #
-#   1. checks the tag: its name is a version (vMAJOR.MINOR.PATCH), it points to a
-#      commit of `main`, and the backend's version at that commit is the same;
-#   2. builds the backend's jar from that commit (main already passed every check,
-#      so the tests are not run again);
-#   3. creates the GitHub Release of the tag, with notes generated from the pull
-#      requests merged since the previous tag, and attaches the jar and the OpenAPI
-#      document.
+#   release  1. checks the tag: its name is a version (vMAJOR.MINOR.PATCH), it points
+#               to a commit of `main`, and the backend's version at that commit is the
+#               same;
+#            2. builds the backend's jar from that commit (main already passed every
+#               check, so the tests are not run again);
+#            3. creates the GitHub Release of the tag, with notes generated from the
+#               pull requests merged since the previous tag, and attaches the jar and
+#               the OpenAPI document.
+#   image    4. builds the production Docker image and scans it (Trivy): a CRITICAL
+#               vulnerability with a fix stops the release here, before publishing;
+#            5. publishes it to GitHub's container registry (GHCR) as
+#               ghcr.io/<owner>/tps-backend:<version>, :<major>.<minor> and :latest;
+#            6. attests where it comes from (build provenance): a signed statement
+#               that this image was built by this workflow, from this commit.
+#   deploy   7. deploys that version to the public demo and checks it (deploy.yml).
 #
-# A release that already exists is updated (its files replaced), so running it
-# again is safe. It can also be run by hand from the Actions tab ("Run workflow")
-# for a tag pushed before this workflow existed, e.g. v0.7.0.
+# This is continuous DELIVERY: every merge to main is releasable, and a person decides
+# when, by pushing the tag. (Continuous DEPLOYMENT would deploy every merge by itself.)
+#
+# A release that already exists is updated (its files replaced), and an image tag is
+# simply pushed again, so running it again is safe. It can also be run by hand from the
+# Actions tab ("Run workflow") for an existing tag: it then publishes the release and
+# the image, but does not deploy (deploy.yml has its own "Run workflow" for that).
 #
 # New concepts compared to the other workflows:
 #   - `on.push.tags`: a workflow started by a tag instead of a branch. `github.ref_name`
 #     is then the tag's name.
 #   - `workflow_dispatch.inputs`: a form shown by "Run workflow"; its values are in
 #     the `inputs` context.
-#   - `permissions: contents: write`: creating a release writes to the repository, so
-#     this job (and only this job) asks for more than reading the code.
+#   - `permissions`: each job asks for what it needs: `contents: write` to create the
+#     release, `packages: write` to publish the image, `id-token` and `attestations`
+#     to sign the provenance.
 #   - `gh`: GitHub's command line, preinstalled on the runners, authenticated with the
 #     job's own token (GH_TOKEN).
+#   - job `outputs`: a value one job computes (the version) and later jobs read.
+#   - `uses: ./.github/workflows/deploy.yml`: a whole job that is another workflow (a
+#     reusable workflow), with its inputs and the secrets it needs.
 # =============================================================================
 
 name: Release
@@ -56,6 +73,9 @@ jobs:
 
     permissions:
       contents: write   # create the release and upload its files
+
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     env:
       # The tag: pushed, or typed in the form. User input: it is only ever used
@@ -94,6 +114,7 @@ jobs:
       # The tag v0.8.0 must be the commit whose pom.xml says 0.8.0 ("chore: release
       # v0.8.0"), not a -SNAPSHOT.
       - name: Check the backend version
+        id: version
         working-directory: backend
         run: |
           version="$(./mvnw -B -q -ntp help:evaluate -Dexpression=project.version -DforceStdout)"
@@ -102,6 +123,7 @@ jobs:
             exit 1
           fi
           echo "VERSION=${version}" >> "${GITHUB_ENV}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Build the jar
         working-directory: backend
@@ -127,3 +149,119 @@ jobs:
             echo "- Files: \`$(basename "${jar}")\`, \`openapi.json\`"
             echo "- Page: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+  image:
+    name: Publish Docker image
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      packages: write       # push to ghcr.io/<owner>/...
+      id-token: write       # prove to the signing service who is signing (OIDC)
+      attestations: write   # store the provenance attestation
+
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      VERSION: ${{ needs.release.outputs.version }}
+
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # Image names must be lowercase; the owner's name may not be.
+      - name: Name the image
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/tps-backend" >> "${GITHUB_ENV}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # The image's tags and OCI labels (version, commit, date, source), computed from
+      # the version: 0.10.0 -> :0.10.0, :0.10 and :latest.
+      - name: Compute tags and labels
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.VERSION }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.title=tps-backend
+            org.opencontainers.image.version=${{ env.VERSION }}
+
+      # Built into the runner's Docker first, NOT pushed: it is scanned before anyone
+      # can pull it. Same Dockerfile and layer cache as Backend CI.
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          load: true
+          tags: tps-backend:release
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      # The quality gate of the Image scan job, on the exact image to publish: the base
+      # image may have received new findings since the pull request was checked.
+      - name: Scan the image with Trivy
+        run: bash .github/scripts/image-scan.sh tps-backend:release trivy
+
+      # GITHUB_TOKEN can publish packages of this repository (packages: write above).
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      # The same build again, now pushed under its tags: every layer comes from the
+      # cache, so it is the image that was scanned. Its digest (sha256:...) names that
+      # exact content forever; tags can be moved, a digest cannot.
+      - name: Publish the image
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: backend
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+
+      # Build provenance (SLSA): a signed statement, stored next to the image, that it
+      # was built by this workflow from this commit. Anyone can verify it:
+      #   gh attestation verify oci://<image>:<version> --owner <owner>
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Summary
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "## Docker image"
+            echo
+            echo "- Image: \`${IMAGE}:${VERSION}\` (also \`:latest\`)"
+            echo "- Digest: \`${DIGEST}\`"
+            echo "- Run it: \`docker run ${IMAGE}:${VERSION}\` (see the README for the variables it needs)"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  deploy:
+    name: Deploy
+    needs: [release, image]
+    # Only a pushed tag deploys. A tag published again by hand ("Run workflow") does
+    # not: deploying is deploy.yml's own decision, with its own "Run workflow".
+    if: ${{ github.event_name == 'push' }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ needs.release.outputs.version }}
+    # The secrets of the `production` environment are read by deploy.yml itself; this
+    # passes the repository's secrets through to it, if it needs any.
+    secrets: inherit

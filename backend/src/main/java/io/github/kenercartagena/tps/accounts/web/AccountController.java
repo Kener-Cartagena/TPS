@@ -12,6 +12,7 @@ import io.github.kenercartagena.tps.identity.CurrentUser;
 import io.github.kenercartagena.tps.identity.Permissions;
 import io.github.kenercartagena.tps.shared.web.ApiPaths;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -57,6 +58,8 @@ class AccountController {
     @Operation(summary = "Open an account", description = """
             Opens an ACTIVE account with a zero balance and a new 12-digit account number. \
             Requires ACCOUNT_MANAGE.""")
+    @ApiResponse(responseCode = "201", description = "The account, opened; Location points to it.",
+            useReturnTypeSchema = true)
     public ResponseEntity<AccountView> open(@AuthenticationPrincipal Jwt token,
             @Valid @RequestBody OpenAccountRequest request) {
         AccountView account = accounts.open(request.toCommand(), CurrentUser.id(token));

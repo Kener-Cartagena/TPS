@@ -14,9 +14,10 @@
 #                    or a new one is misnamed or out of order.
 #   api-contract  -> fails if the code changes the public REST API without updating
 #                    the reviewed snapshot docs/api/openapi.json.
-#   smoke         -> starts the production image with PostgreSQL (docker compose) and
-#                    drives the real API: login, account, deposit, payments through the
-#                    simulated provider, a reconciliation with its statement, balance.
+#   smoke         -> starts the production image with PostgreSQL (docker compose),
+#                    checks its health, and runs every demo scenario (scripts/demo.sh)
+#                    through the real API: deposits, idempotency, transfers, reversals,
+#                    payments through the simulated provider, reconciliation, audit.
 #   image-scan    -> scans the production image for known vulnerabilities (Trivy),
 #                    sends the findings to the Security tab, and fails on a CRITICAL
 #                    one that already has a fix.
@@ -35,8 +36,9 @@
 # If any job fails, the run is marked ❌ and — with branch protection enabled —
 # the pull request cannot be merged.
 #
-# Coming in Phase 9 (CD): a `publish` job with `needs: [build, smoke]` that
-# pushes the image to a registry and deploys it, only after both jobs pass.
+# Delivery is not here: this workflow checks every change, and never publishes. When a
+# release is tagged on main (after all these checks passed), release.yml publishes the
+# image and deploy.yml deploys it (docs/ci-cd.md, ADR 0013).
 # =============================================================================
 
 # Name shown in the GitHub "Actions" tab.
@@ -305,9 +307,6 @@ jobs:
     permissions:
       contents: read
       security-events: write
-    env:
-      # Pinned by digest, like the third-party actions: a tag can move, a digest cannot.
-      TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 
     steps:
       - name: Check out code
@@ -324,59 +323,22 @@ jobs:
           tags: tps-backend:scan
           cache-from: type=gha
 
-      # Trivy lists every package in the image, the Alpine ones and the Java libraries
-      # inside the application jar, and looks each up in its vulnerability database.
-      # It runs as a container that reads the image from the runner's Docker (the
-      # socket). One scan, every severity, as JSON; the next steps read that file.
+      # Trivy lists every package in the image (Alpine's and the Java libraries in the
+      # jar) and looks each up in its vulnerability database. The script writes the
+      # findings as JSON and SARIF, a table to the run summary, and fails on a CRITICAL
+      # vulnerability that has a fix (the quality gate). release.yml runs it too, on
+      # the image about to be published.
       - name: Scan the image with Trivy
-        run: |
-          mkdir -p trivy
-          docker run --rm \
-            --volume /var/run/docker.sock:/var/run/docker.sock \
-            --volume "${PWD}/trivy:/out" \
-            "${TRIVY_IMAGE}" image --format json --output /out/trivy.json tps-backend:scan
-          docker run --rm --volume "${PWD}/trivy:/out" \
-            "${TRIVY_IMAGE}" convert --format sarif --output /out/trivy.sarif /out/trivy.json
+        run: bash .github/scripts/image-scan.sh tps-backend:scan trivy
 
       # SARIF (Static Analysis Results Interchange Format) is the common format of
       # code-scanning tools: uploaded, each finding becomes an alert in the Security
       # tab, kept, tracked and closed when fixed. The category keeps Trivy's alerts
-      # apart from CodeQL's.
+      # apart from CodeQL's. Uploaded even when the gate failed: that is when the
+      # findings matter most.
       - name: Upload findings to the Security tab
+        if: ${{ !cancelled() && hashFiles('trivy/trivy.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy/trivy.sarif
           category: trivy-image
-
-      # The quality gate: fails on a CRITICAL vulnerability that has a fixed version
-      # (updating the base image or the library fixes it). One without a fix yet is
-      # listed, not failed: nothing can be done about it in this repository today.
-      - name: Fail on fixable CRITICAL vulnerabilities
-        run: |
-          vulnerabilities='[.Results[]?.Vulnerabilities[]?]'
-          count() { jq "${vulnerabilities} | map(select($1)) | length" trivy/trivy.json; }
-          fixable_critical="$(count '.Severity == "CRITICAL" and (.FixedVersion // "") != ""')"
-          {
-            echo "## Image scan (Trivy)"
-            echo
-            echo "| Severity | Vulnerabilities | With a fix |"
-            echo "|---|---:|---:|"
-            for severity in CRITICAL HIGH MEDIUM LOW UNKNOWN; do
-              echo "| ${severity} | $(count ".Severity == \"${severity}\"") |" \
-                "$(count ".Severity == \"${severity}\" and (.FixedVersion // \"\") != \"\"") |"
-            done
-            echo
-            if (( fixable_critical > 0 )); then
-              echo "❌ CRITICAL vulnerabilities with a fix available:"
-              echo
-              jq -r "${vulnerabilities}"' | map(select(.Severity == "CRITICAL" and (.FixedVersion // "") != ""))
-                | .[] | "- \(.VulnerabilityID) in \(.PkgName) \(.InstalledVersion), fixed in \(.FixedVersion)"' \
-                trivy/trivy.json
-            else
-              echo "✅ No CRITICAL vulnerability with a fix available. Details: Security tab, Code scanning."
-            fi
-          } | tee -a "${GITHUB_STEP_SUMMARY}"
-          if (( fixable_critical > 0 )); then
-            echo "::error title=Image scan::${fixable_critical} CRITICAL vulnerabilities with a fix available"
-            exit 1
-          fi

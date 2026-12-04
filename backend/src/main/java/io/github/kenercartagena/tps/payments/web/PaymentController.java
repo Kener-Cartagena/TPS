@@ -11,6 +11,7 @@ import io.github.kenercartagena.tps.transactions.IdempotencyKey;
 import io.github.kenercartagena.tps.transactions.TransactionStatus;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -68,6 +69,10 @@ class PaymentController {
             it. A retry with the same Idempotency-Key gets the payment in its current state \
             plus `Idempotent-Replayed: true`, and never pays twice; the same key with a \
             different body is 422 IDEMPOTENCY_KEY_REUSED. Requires PAYMENT_EXECUTE.""")
+    @ApiResponse(responseCode = "201", description = "The provider paid: the payment, COMPLETED.",
+            useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "202", description = "Pending at the provider: the payment, PENDING, "
+            + "with its amount on hold; Location points to it.", useReturnTypeSchema = true)
     public ResponseEntity<PaymentView> pay(@AuthenticationPrincipal Jwt token,
             @RequestHeader(IdempotencyKey.HEADER) @Parameter(description = KEY_DESCRIPTION)
             @Pattern(regexp = IdempotencyKey.FORMAT, message = INVALID_KEY)
