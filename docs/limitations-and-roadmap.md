@@ -41,7 +41,8 @@ clear scope ([PLAN.md](PLAN.md)), recorded so they are not mistaken for oversigh
 ### Security
 
 - **Tokens cannot be revoked** before they expire (30 minutes), and there are **no refresh
-  tokens** ([security.md](security.md#known-limitations)).
+  tokens**: the dashboard asks to sign in again after 30 minutes. Their design is ready
+  for v2 ([ADR 0014](adr/0014-react-dashboard.md), [security.md](security.md#known-limitations)).
 - **No password reset by an administrator**: a user who forgets their password needs a
   new account.
 - **Only login is rate limited**; other operations need a valid token.
@@ -61,6 +62,18 @@ clear scope ([PLAN.md](PLAN.md)), recorded so they are not mistaken for oversigh
   AOT cache): a larger deployment would rebuild the image with its own
   ([configuration.md](configuration.md#jvm-and-container)).
 
+### The dashboard
+
+- **Operators and auditors only.** User administration, the ledger's own accounts and
+  verification, the audit trail and reconciliation have no pages yet: they are used
+  through the API ([frontend.md](frontend.md)).
+- **The account picker lists the first 100 active accounts**; any other is found by
+  typing its whole account number.
+- **English only**, and amounts in the `en-US` format.
+- **The token lives in the tab** (`sessionStorage`): a new tab asks to sign in again, and
+  an injected script could read it; the Content Security Policy is the defence
+  ([ADR 0014](adr/0014-react-dashboard.md)).
+
 ### Operations
 
 - **No metrics or alerting.** The platform keeps the JSON logs, and the log events worth
@@ -78,13 +91,13 @@ does not follow business flows, ...) are listed in
 
 ## Roadmap
 
-### Phase 10: React dashboard (v1)
+### v1 is complete
 
-The last phase of the plan, which completes v1 ([PLAN.md](PLAN.md#phase-10--react-dashboard-v1-completion)):
-a simple but complete React + TypeScript dashboard in `frontend/` on top of this API:
-login, account management, transfers and transaction monitoring, payment monitoring,
-built and tested in CI and deployed by the same pipeline. It is also where refresh
-tokens and CORS will be designed.
+Phase 10, the last of the plan ([PLAN.md](PLAN.md#phase-10--react-dashboard-v1-completion)),
+added the React + TypeScript dashboard ([frontend.md](frontend.md)): login, holders and
+accounts, deposits, withdrawals, transfers and reversals, transaction and payment
+monitoring, built and tested in CI and deployed by the same pipeline. Version 1.0.0 is
+the backend and the dashboard together.
 
 ### After v1
 
@@ -92,9 +105,10 @@ A follow-up plan will choose among these, written after v1 ([PLAN.md](PLAN.md)):
 
 - **Money:** refunds of payments, fees, incoming payments, currency exchange.
 - **Controls:** four-eyes approval of reversals and payment releases; administrative
-  password reset; token revocation.
+  password reset; token revocation; refresh tokens (designed in ADR 0014).
 - **Integrations:** a real payment provider behind the existing ports, webhooks instead
   of polling, statement files.
 - **Operations:** metrics and alerting, audit trail archiving, several instances with a
   shared rate limit store.
-- **Interfaces:** a reconciliation dashboard and an administrative interface.
+- **Interfaces:** reconciliation, administration, ledger and audit pages in the
+  dashboard.

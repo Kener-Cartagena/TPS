@@ -1,35 +1,45 @@
 # Transaction Processing System (TPS)
 
 [![Backend CI](https://github.com/Kener-Cartagena/TPS/actions/workflows/backend-ci.yml/badge.svg?branch=main)](https://github.com/Kener-Cartagena/TPS/actions/workflows/backend-ci.yml)
+[![Frontend CI](https://github.com/Kener-Cartagena/TPS/actions/workflows/frontend-ci.yml/badge.svg?branch=main)](https://github.com/Kener-Cartagena/TPS/actions/workflows/frontend-ci.yml)
 [![Security](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml)
 [![Release](https://img.shields.io/github/v/release/Kener-Cartagena/TPS)](https://github.com/Kener-Cartagena/TPS/releases)
-[![Demo](https://img.shields.io/badge/demo-live-brightgreen)](https://tps-demo.onrender.com/swagger-ui.html)
+[![Dashboard](https://img.shields.io/badge/dashboard-live-brightgreen)](https://tps-dashboard.vercel.app)
+[![API](https://img.shields.io/badge/API-live-brightgreen)](https://tps-demo.onrender.com/swagger-ui.html)
 
 A backend for processing financial transactions: customer accounts on a **double-entry
 ledger**, deposits, withdrawals, transfers and reversals with **idempotent retries**,
 payments through an external provider that **never pays twice or loses money** when the
 provider times out, and **daily reconciliation** with the provider's statement. Built
 with **Java 25**, **Spring Boot 4** and **PostgreSQL 18**, tested against a real
-database, and delivered by a CI/CD pipeline to a public demo.
+database, with a **React + TypeScript** back-office dashboard, and delivered by a CI/CD
+pipeline to a public demo.
 
 > TPS is a portfolio project. It uses a simulated payment provider and is not certified
 > or intended to process real customer funds.
 
 ## Try it
 
-**Live demo:** <https://tps-demo.onrender.com/swagger-ui.html> (it sleeps when idle: the
-first request may take about a minute and a half).
+**Dashboard:** <https://tps-dashboard.vercel.app> · **API:**
+<https://tps-demo.onrender.com/swagger-ui.html> (the API sleeps when idle: the first
+request may take about a minute and a half; the dashboard says when it is waking it up).
 
 | User | Password | Can |
 |---|---|---|
 | `operator.demo` | `operator-demo-password` | open accounts, move money, pay, reverse, reconcile |
 | `auditor.demo` | `auditor-demo-password` | read the ledger, verify it, read the audit trail |
 
-In Swagger UI: `POST /api/v1/auth/tokens` → *Try it out* → log in → copy `accessToken`
+In the dashboard, pick a demo user on the login page. In Swagger UI: `POST /api/v1/auth/tokens` → *Try it out* → log in → copy `accessToken`
 → **Authorize** → paste it. The [demo guide](docs/demo.md) walks through eight
 scenarios (idempotent retries, a refused transfer, a reversal, a payment whose answer is
 lost and settled by reconciliation...), with real requests and responses, and
 [`scripts/demo.sh`](scripts/demo.sh) runs them all.
+
+| Operations | A payment the provider approves later |
+|---|---|
+| ![Transfer form in the dashboard](docs/images/dashboard-operations.png) | ![Payment followed until the provider answers](docs/images/dashboard-payment.png) |
+| **An account: balance and movements** | **A transaction and its history** |
+| ![Account with its balance and ledger movements](docs/images/dashboard-account.png) | ![Transfer with its status history](docs/images/dashboard-transaction.png) |
 
 ## What is worth looking at
 
@@ -42,7 +52,8 @@ lost and settled by reconciliation...), with real requests and responses, and
 | **Reconciliation** | The provider's daily statement settles payments whose answer was lost, and every difference (missing, duplicated, another amount or status) is kept open for a person | [reconciliation.md](docs/reconciliation.md), [ADR 0010](docs/adr/0010-reconciliation-with-provider-statements.md) |
 | **Tested beyond examples** | Property-based tests over thousands of generated inputs, a model-based test of random sequences of operations through the API, injected failures, a database cut off and brought back, hostile input; 90 % line coverage gate | [`RandomOperationsTests`](backend/src/test/java/io/github/kenercartagena/tps/RandomOperationsTests.java), [`FailureAndRecoveryTests`](backend/src/test/java/io/github/kenercartagena/tps/FailureAndRecoveryTests.java), [testing.md](docs/testing.md) |
 | **Modular monolith** | Nine modules with declared dependencies; using another module's internals fails the build | [`ModularityTests`](backend/src/test/java/io/github/kenercartagena/tps/ModularityTests.java), [architecture.md](docs/architecture.md) |
-| **Delivered, not just built** | Every pull request runs the production image through the demo scenarios; a tag publishes a scanned, attested image and deploys it; a rollback is one form | [ci-cd.md](docs/ci-cd.md), [ADR 0013](docs/adr/0013-deployment-and-continuous-delivery.md) |
+| **Delivered, not just built** | Every pull request runs the production image through the demo scenarios; a tag publishes a scanned, attested image and deploys it, then the dashboard; a rollback is one form | [ci-cd.md](docs/ci-cd.md), [ADR 0013](docs/adr/0013-deployment-and-continuous-delivery.md) |
+| **A dashboard that cannot drift from the API** | Types generated from the reviewed OpenAPI contract; one idempotency key per money form, kept after a lost answer; end-to-end tests in a real browser against the real backend, across origins | [frontend.md](docs/frontend.md), [ADR 0014](docs/adr/0014-react-dashboard.md) |
 
 ## Tech stack
 
@@ -54,14 +65,18 @@ lost and settled by reconciliation...), with real requests and responses, and
 | Database | PostgreSQL 18, Flyway migrations, Hibernate (validate only) |
 | API | REST, RFC 9457 Problem Details, OpenAPI 3 with springdoc (Swagger UI) |
 | Testing | JUnit 6, Testcontainers, jqwik (property-based), JaCoCo (coverage gate), PIT (mutation), k6 (performance), OWASP ZAP |
-| Delivery | Docker (layered image, Java AOT cache), GitHub Actions, GitHub Container Registry, Render, Neon |
+| Dashboard | React 19, TypeScript 7, Vite 8, Mantine, React Router, TanStack Query, react-hook-form + zod, openapi-fetch |
+| Dashboard testing | Vitest, Testing Library, MSW, Playwright; oxlint, Prettier |
+| Delivery | Docker (layered image, Java AOT cache), GitHub Actions, GitHub Container Registry, Render, Neon, Vercel |
 | Supply chain | CodeQL, Trivy, Dependabot, dependency review, build provenance attestations |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    client["Operator, auditor,<br/>administrator"] -->|HTTPS + JWT| api
+    client["Operator, auditor,<br/>administrator"] -->|browser| dashboard["Dashboard<br/>(React, on Vercel)"]
+    dashboard -->|HTTPS + JWT, CORS| api
+    client -.->|"HTTPS + JWT<br/>(Swagger UI, scripts)"| api
     subgraph tps["TPS — one Spring Boot application"]
         api["REST API"] --> modules["reconciliation → payments → transactions<br/>→ accounts → ledger<br/>+ identity, audit, shared"]
     end
@@ -102,14 +117,24 @@ cd backend && ./mvnw spring-boot:run      # dev profile; mvnw.cmd on Windows
 Flyway creates the schema on startup. `docker compose --profile app up --build` builds
 and runs the image instead.
 
+### The dashboard (Node.js 26)
+
+```bash
+cd frontend && npm ci && npm run dev      # http://localhost:5173, uses the API on :8080
+```
+
+Commands, structure and tests: [frontend.md](docs/frontend.md).
+
 ### The tests
 
 ```bash
 cd backend && ./mvnw verify
+cd frontend && npm run check && npm run e2e   # e2e needs the backend running (frontend.md)
 ```
 
-About three minutes; Docker must be running (Testcontainers starts PostgreSQL). It fails
-if line coverage drops under 90 % or branch coverage under 80 %. The slower suites
+The backend's take about three minutes; Docker must be running (Testcontainers starts
+PostgreSQL). They fail if line coverage drops under 90 % or branch coverage under 80 %
+(the dashboard's: under 80 % of lines). The slower suites
 (mutation testing, performance baseline, security scan): [testing.md](docs/testing.md#how-to-run-each-suite).
 
 ### Your own deployment
@@ -146,6 +171,7 @@ Reference: Swagger UI, or the OpenAPI snapshot [docs/api/openapi.json](docs/api/
 | Document | What it explains |
 |---|---|
 | [demo.md](docs/demo.md) | The eight demo scenarios, with real requests and responses |
+| [frontend.md](docs/frontend.md) | The dashboard: pages, how to run and test it, how its code is organised |
 | [architecture.md](docs/architecture.md) | Context, deployment, modules and delivery, as diagrams |
 | [database.md](docs/database.md) | The schema, and what PostgreSQL itself guarantees |
 | [ledger.md](docs/ledger.md) | Accounts and the double-entry ledger |
@@ -159,7 +185,7 @@ Reference: Swagger UI, or the OpenAPI snapshot [docs/api/openapi.json](docs/api/
 | [deployment.md](docs/deployment.md) | Setting up and operating the deployment: deploy, roll back, reset |
 | [configuration.md](docs/configuration.md) | Profiles and every environment variable |
 | [limitations-and-roadmap.md](docs/limitations-and-roadmap.md) | What TPS does not do yet, and what comes next |
-| [adr/](docs/adr/README.md) | The 13 architecture decisions, with their context and consequences |
+| [adr/](docs/adr/README.md) | The 14 architecture decisions, with their context and consequences |
 | [PLAN.md](docs/PLAN.md) | The development plan, phase by phase |
 
 ## Repository layout
@@ -171,9 +197,13 @@ Reference: Swagger UI, or the OpenAPI snapshot [docs/api/openapi.json](docs/api/
 │   ├── src/main/resources/  Configuration per profile, Flyway migrations
 │   ├── src/test/            Tests (unit, property-based, integration, security, failure), k6 script
 │   └── Dockerfile           Multi-stage, layered production image with an AOT cache
+├── frontend/                React + TypeScript dashboard (Vite)
+│   ├── src/                 app/ (routes, layout), features/ (one per area), shared/
+│   ├── e2e/                 Playwright end-to-end tests
+│   └── vercel.json          Hosting: rewrites and security headers
 ├── docs/                    Documentation, ADRs, API contract snapshot
 ├── scripts/demo.sh          The demo scenarios, also run by CI and after every deploy
-├── .github/workflows/       CI (backend, security, docs), release and deployment
+├── .github/workflows/       CI (backend, frontend, security, docs), release and deployment
 ├── .github/scripts/         Scripts used by the workflows
 └── docker-compose.yml       Local PostgreSQL, and the backend image
 ```
@@ -192,10 +222,10 @@ Reference: Swagger UI, or the OpenAPI snapshot [docs/api/openapi.json](docs/api/
 | 7 | Reconciliation and operational reliability | ✅ Done |
 | 8 | Advanced testing and security hardening | ✅ Done |
 | 9 | Deployment and portfolio presentation | ✅ Done |
-| 10 | React + TypeScript dashboard (v1) | Next |
+| 10 | React + TypeScript dashboard (v1) | ✅ Done |
 
-What TPS deliberately does not do yet, and what comes after v1:
-[limitations-and-roadmap.md](docs/limitations-and-roadmap.md). Each phase is a
+Version 1.0.0 completes the plan. What TPS deliberately does not do yet, and what comes
+after v1: [limitations-and-roadmap.md](docs/limitations-and-roadmap.md). Each phase is a
 [release](https://github.com/Kener-Cartagena/TPS/releases).
 
 ## Contributing

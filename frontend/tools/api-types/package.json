@@ -1,0 +1,13 @@
+{
+  "name": "tps-dashboard-api-types",
+  "private": true,
+  "description": "Generates the dashboard's API types from docs/api/openapi.json. Kept apart from the dashboard because openapi-typescript still needs TypeScript 5's JavaScript API, which TypeScript 7 no longer has.",
+  "type": "module",
+  "scripts": {
+    "generate": "openapi-typescript ../../../docs/api/openapi.json --output ../../src/shared/api/generated/openapi.ts --root-types --root-types-no-schema-prefix --enum-values"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

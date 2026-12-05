@@ -81,6 +81,6 @@ class LoginRateLimiterTests {
                 new SecurityProperties.Jwt("unused", "tps", Duration.ofMinutes(30)),
                 new SecurityProperties.Login(5, Duration.ofMinutes(15),
                         new SecurityProperties.RateLimit(attempts, period)),
-                null);
+                null, null);
     }
 }

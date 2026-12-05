@@ -36,8 +36,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which parts the pull request touches (.github/path-filters.yml). The jobs below run
+  # only if a document changed; on a push to develop or main, everything runs. A job
+  # skipped this way counts as passed for a required check.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Reading the files a pull request changes goes through the GitHub API.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      docs: ${{ github.event_name != 'pull_request' || steps.filter.outputs.docs == 'true' }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Find what changed
+        id: filter
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/path-filters.yml
+
   links:
     name: Docs links
+    needs: changes
+    if: ${{ needs.changes.outputs.docs == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
