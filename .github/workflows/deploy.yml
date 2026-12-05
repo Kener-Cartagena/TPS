@@ -252,7 +252,20 @@ jobs:
           DEMO_URL: ${{ vars.DEMO_URL }}
         run: |
           origin="${DASHBOARD_URL%/}"
-          if ! curl --silent --show-error --fail --max-time 30 "${origin}/login" | grep -q '<title>TPS Dashboard</title>'; then
+          # Vercel may take a few seconds to point the address at the new deployment
+          # (it did on the first one): try for up to two minutes. The page goes to a
+          # file, not straight into grep: `grep -q` stops reading at the first match,
+          # and curl, cut off, would fail the step.
+          served=false
+          for attempt in $(seq 1 12); do
+            if curl --silent --show-error --fail --max-time 30 --output page.html "${origin}/login"                 && grep -q '<title>TPS Dashboard</title>' page.html; then
+              served=true
+              break
+            fi
+            echo "Attempt ${attempt}: the dashboard is not served yet; retrying in 10 s."
+            sleep 10
+          done
+          if [[ "${served}" != true ]]; then
             echo "::error title=Deploy::${origin}/login does not serve the dashboard."
             exit 1
           fi
