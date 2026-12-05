@@ -17,18 +17,24 @@ flowchart LR
     auditor["👤 Auditor<br/><i>reads the ledger and the audit trail</i>"]
 
     tps["<b>TPS</b><br/>Transaction Processing System<br/>REST API · JWT · Problem Details"]
+    dashboard["<b>TPS dashboard</b><br/>React, in the browser"]
 
     provider["🏦 Payment provider<br/><i>pays beneficiaries outside TPS,<br/>publishes a daily statement</i><br/>(simulated)"]
 
+    operator --> dashboard
+    auditor --> dashboard
+    dashboard -->|HTTPS / JSON| tps
     admin -->|HTTPS / JSON| tps
-    operator -->|HTTPS / JSON| tps
-    auditor -->|HTTPS / JSON| tps
+    operator -.->|"HTTPS / JSON<br/>(Swagger UI, scripts)"| tps
     tps -->|"POST /payments<br/>GET /statements/{date}"| provider
 ```
 
 Three roles, each with only the permissions its job needs (segregation of duties,
 [security.md](security.md)): the administrator cannot move money, and the auditor can
-only read. The payment provider is a separate system TPS talks to over HTTP; in this
+only read. Operators and auditors work in the dashboard ([frontend.md](frontend.md)),
+which calls the same API any client can; administrators use the API directly (the
+dashboard has no administration pages yet). The payment provider is a separate system
+TPS talks to over HTTP; in this
 project it is simulated by the `simulator` module, which runs in the same application
 but is reached over HTTP like an external one, with its own API key.
 
@@ -37,6 +43,10 @@ but is reached over HTTP like an external one, with its own API key.
 ```mermaid
 flowchart LR
     user["👤 Browser, curl,<br/>Swagger UI"]
+
+    subgraph vercel["Vercel (Hobby, CDN)"]
+        dashboard["Dashboard<br/>static files: HTML, JS, CSS"]
+    end
 
     subgraph render["Render (free web service, US East)"]
         proxy["HTTPS proxy<br/><i>TLS, X-Forwarded-*</i>"]
@@ -51,7 +61,8 @@ flowchart LR
 
     ghcr["GitHub Container Registry<br/>ghcr.io/kener-cartagena/tps-backend"]
 
-    user -->|HTTPS| proxy
+    user -->|"HTTPS: loads the dashboard"| dashboard
+    user -->|"HTTPS: API calls (CORS)"| proxy
     proxy -->|HTTP, PORT| app
     app -->|"JDBC + TLS (sslmode=require)"| db
     ghcr -.->|image pulled on each deploy| container
@@ -63,6 +74,9 @@ flowchart LR
 - Render stops the container after 15 minutes without traffic and starts it again on the
   next request (about a minute and a half, thanks to the image's AOT cache:
   [ADR 0013](adr/0013-deployment-and-continuous-delivery.md)).
+- The dashboard is static: the browser loads it from Vercel and then calls the API on
+  Render directly; the API allows exactly the dashboard's origin
+  ([security.md](security.md#browsers-and-cors)).
 - Locally, `docker-compose.yml` runs the same image next to a PostgreSQL 18 container.
 
 How to reproduce this deployment: [deployment.md](deployment.md).
@@ -142,7 +156,7 @@ flowchart TB
     develop -->|"release pull request<br/>(Branch policy: only from develop)"| main
     main -->|"annotated tag vX.Y.Z"| r1
 
-    ci["<b>On every push and pull request</b><br/>Backend CI: build and test, coverage gate, Docker image,<br/>smoke test (demo scenarios), image scan, migration guard, API contract<br/>Security: CodeQL, dependency review · Docs check: links"]
+    ci["<b>On every push and pull request</b> (a pull request: only what it changes)<br/>Backend CI: build and test, coverage gate, Docker image,<br/>smoke test (demo scenarios), image scan, migration guard, API contract<br/>Frontend CI: lint, types, tests, build, end-to-end against the backend<br/>Security: CodeQL, dependency review · Docs check: links"]
     feature -.-> ci
     develop -.-> ci
     main -.-> ci
@@ -153,6 +167,7 @@ flowchart TB
     end
 
     r3 -->|"deploy hook + image,<br/>then smoke test"| demo["Public demo<br/>(Render)"]
+    r3 -->|"then: dashboard built from the tag,<br/>vercel deploy, CORS checked"| dash["Dashboard<br/>(Vercel)"]
     rollback["Actions → Deploy → Run workflow<br/>with an earlier version"] -.->|rollback| demo
 ```
 

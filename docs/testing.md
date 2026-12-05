@@ -24,6 +24,10 @@ and triggers), each with its own tests.
 | Security | No accidental public endpoint, forged tokens, hostile input | Whole application | `EndpointExposureTests`, `HostileInputTests` |
 | Architecture | Module boundaries (Spring Modulith) | Class files | `ModularityTests` |
 | Production image | The image that would be deployed starts and does its main job | Docker image, `prod` profile | `.github/scripts/smoke-test.sh` |
+| Dashboard components | Each page of the dashboard as a user sees it, and what it sends | Vitest in jsdom, API answered by MSW | `operations.test.tsx`, `payments.test.tsx` |
+| Dashboard end to end | The built dashboard, in Chromium, against the real backend, across origins | Playwright + docker compose | `frontend/e2e/money-flow.spec.ts` |
+
+The dashboard's tests are described in [frontend.md](frontend.md#tests).
 
 Every test that moves money ends by verifying the whole ledger (`LedgerVerifier`): every
 journal entry balanced, every stored balance equal to the sum of its postings.
