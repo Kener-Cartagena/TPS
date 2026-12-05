@@ -4,7 +4,7 @@
 [![Frontend CI](https://github.com/Kener-Cartagena/TPS/actions/workflows/frontend-ci.yml/badge.svg?branch=main)](https://github.com/Kener-Cartagena/TPS/actions/workflows/frontend-ci.yml)
 [![Security](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/Kener-Cartagena/TPS/actions/workflows/security.yml)
 [![Release](https://img.shields.io/github/v/release/Kener-Cartagena/TPS)](https://github.com/Kener-Cartagena/TPS/releases)
-[![Dashboard](https://img.shields.io/badge/dashboard-live-brightgreen)](https://tps-dashboard.vercel.app)
+[![Dashboard](https://img.shields.io/badge/dashboard-live-brightgreen)](https://tps-dashboard-theta.vercel.app)
 [![API](https://img.shields.io/badge/API-live-brightgreen)](https://tps-demo.onrender.com/swagger-ui.html)
 
 A backend for processing financial transactions: customer accounts on a **double-entry
@@ -20,7 +20,7 @@ pipeline to a public demo.
 
 ## Try it
 
-**Dashboard:** <https://tps-dashboard.vercel.app> · **API:**
+**Dashboard:** <https://tps-dashboard-theta.vercel.app> · **API:**
 <https://tps-demo.onrender.com/swagger-ui.html> (the API sleeps when idle: the first
 request may take about a minute and a half; the dashboard says when it is waking it up).
 

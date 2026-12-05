@@ -131,7 +131,8 @@ From version 1.0.0, a release also deploys the dashboard, after the API
    purpose: GitHub Actions builds and publishes it (`vercel.json` also turns Git builds
    off).
 3. The project's address: Vercel → the project → **Settings** → **Domains**, e.g.
-   `https://tps-dashboard.vercel.app`.
+   `https://tps-dashboard.vercel.app`, or with a suffix when that name is taken (the
+   demo's is `https://tps-dashboard-theta.vercel.app`).
 4. A token for GitHub Actions: Vercel → **Account Settings** → **Tokens** → create one
    (name `tps-github-actions`, scope: your account, with an expiration date).
 5. GitHub → **Settings** → **Environments** → `production`:
