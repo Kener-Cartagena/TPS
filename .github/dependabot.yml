@@ -55,6 +55,11 @@ updates:
     commit-message:
       prefix: build(deps)
     labels: [dependencies, frontend]
+    # openapi-typescript runs on TypeScript's JavaScript API, which TypeScript 7 (native)
+    # does not have: this folder stays on TypeScript 5 until openapi-typescript supports 7.
+    ignore:
+      - dependency-name: typescript
+        versions: ['>=6']
     groups:
       api-types-all:
         patterns: ['*']
