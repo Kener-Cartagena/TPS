@@ -12,7 +12,7 @@ behaviour of the code.
 | | Public demo | Your computer |
 |---|---|---|
 | Start | Nothing to install: <https://tps-demo.onrender.com> | `docker compose --profile app up --build` ([README](../README.md#run-it)) |
-| Dashboard | <https://tps-dashboard.vercel.app> | `npm run dev` in `frontend/` → <http://localhost:5173> ([frontend.md](frontend.md#run-it)) |
+| Dashboard | <https://tps-dashboard-theta.vercel.app> | `npm run dev` in `frontend/` → <http://localhost:5173> ([frontend.md](frontend.md#run-it)) |
 | Swagger UI | <https://tps-demo.onrender.com/swagger-ui.html> | <http://localhost:8080/swagger-ui.html> |
 | Operator (moves money) | `operator.demo` / `operator-demo-password` | the same, once `scripts/demo.sh` created it |
 | Auditor (reads the books) | `auditor.demo` / `auditor-demo-password` | the same |
