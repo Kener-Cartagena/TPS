@@ -29,6 +29,36 @@ updates:
       maven-minor-and-patch:
         update-types: [minor, patch]
 
+  # npm: the dashboard's libraries and tools (frontend/package.json). React, Mantine,
+  # Vite, TypeScript and the test tools each move often; one weekly pull request.
+  - package-ecosystem: npm
+    directory: /frontend
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies, frontend]
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+
+  # npm: the API types generator, kept apart (it needs TypeScript 5's JavaScript API).
+  - package-ecosystem: npm
+    directory: /frontend/tools/api-types
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: build(deps)
+    labels: [dependencies, frontend]
+    groups:
+      api-types-all:
+        patterns: ['*']
+
   # GitHub Actions used in .github/workflows/ (actions/checkout, ...).
   - package-ecosystem: github-actions
     directory: /

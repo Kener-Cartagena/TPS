@@ -122,6 +122,10 @@ tps:
       rate-limit:
         attempts: 20
         period: 1m
+    # Web origins (scheme://host[:port], no trailing slash) whose pages may call the API
+    # from a browser: the dashboard, e.g. https://tps-dashboard.vercel.app. Several are
+    # separated by commas (TPS_SECURITY_CORS_ORIGINS). Unset: none (ADR 0014).
+    # cors.origins: https://tps-dashboard.vercel.app
     # First administrator, created only if the database has no users. In production
     # set TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME / _PASSWORD for the first start only.
     # bootstrap.admin: { username, password, full-name }

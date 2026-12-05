@@ -17,6 +17,9 @@
 #      container, waits for its health check, then switches traffic to it), and runs
 #      the smoke test against it: health, https links, and every demo scenario
 #      (scripts/demo.sh), which also creates the demo users and leaves demo data.
+#   4. then, only if the API passed, the dashboard of the same version (job
+#      `dashboard`): built from the version's tag against the demo's API, published to
+#      Vercel, and checked: the page is served, and the API accepts calls from it (CORS).
 #
 # Where the settings live (docs/deployment.md):
 #   GitHub environment `production` (Settings -> Environments):
@@ -27,6 +30,10 @@
 #     variable DEMO_ADMIN_USERNAME      the demo's administrator
 #     variable DEMO_OPERATOR_PASSWORD   } the demo users' passwords: published in the
 #     variable DEMO_AUDITOR_PASSWORD    } README on purpose, so they are variables
+#     variable DASHBOARD_URL            e.g. https://tps-dashboard.vercel.app
+#     secret   VERCEL_TOKEN             } the Vercel account's access token and the ids
+#     secret   VERCEL_ORG_ID            } of the dashboard's project (deploy with them is
+#     secret   VERCEL_PROJECT_ID        } possible, so all three are secrets)
 #   The environment's deployment rule allows only the `main` branch and `v*` tags, so a
 #   feature branch can never deploy.
 #
@@ -146,5 +153,135 @@ jobs:
             else
               echo "❌ The deploy of \`${VERSION}\` failed. If the platform switched to it anyway, roll back:"
               echo "Actions -> Deploy -> Run workflow, with the previous version."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  dashboard:
+    name: Deploy the dashboard
+    # After the API: a dashboard is only useful once its API is live and checked.
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: ${{ vars.DASHBOARD_URL }}
+
+    env:
+      VERSION: ${{ inputs.version }}
+      # The Vercel CLI, pinned like any other tool of the build.
+      VERCEL_CLI: vercel@68.6.0
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+    steps:
+      - name: Check the settings
+        env:
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+        run: |
+          for name in DASHBOARD_URL VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error title=Deploy::The production environment has no ${name} (docs/deployment.md)."
+              exit 1
+            fi
+          done
+
+      # The dashboard of the version deployed: the one in its tag. (A rollback to an
+      # older version rolls the dashboard back with it.)
+      - name: Check out the version
+        uses: actions/checkout@v7
+        with:
+          ref: v${{ inputs.version }}
+
+      - name: Check the version has a dashboard
+        id: present
+        run: |
+          if [[ -f frontend/package.json ]]; then
+            echo "present=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::notice title=Deploy::Version ${VERSION} has no dashboard (it came in 1.0.0); nothing to deploy."
+            echo "present=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Set up Node.js
+        if: ${{ steps.present.outputs.present == 'true' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        if: ${{ steps.present.outputs.present == 'true' }}
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      # Built here, not on Vercel (frontend/vercel.json turns Vercel's own Git builds
+      # off): what is published is what this workflow built, from the tag, with the
+      # demo's API address. `vercel pull` fetches the project's settings; `vercel build`
+      # writes the site to .vercel/output, with the headers and rewrites of vercel.json.
+      - name: Build the dashboard
+        if: ${{ steps.present.outputs.present == 'true' }}
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.DEMO_URL }}
+        run: |
+          npx --yes "${VERCEL_CLI}" pull --yes --environment=production --token="${VERCEL_TOKEN}"
+          npx --yes "${VERCEL_CLI}" build --prod --token="${VERCEL_TOKEN}"
+          # The page's Content Security Policy names the API it may call: if it is not
+          # the demo's, the build did not get the address and would call nothing.
+          if ! grep -qF "${VITE_API_BASE_URL%/}" .vercel/output/static/index.html; then
+            echo "::error title=Deploy::The built dashboard does not point to ${VITE_API_BASE_URL}."
+            exit 1
+          fi
+
+      - name: Publish to Vercel
+        if: ${{ steps.present.outputs.present == 'true' }}
+        working-directory: frontend
+        run: |
+          url="$(npx --yes "${VERCEL_CLI}" deploy --prebuilt --prod --token="${VERCEL_TOKEN}")"
+          echo "Published: ${url}"
+
+      # The page is served, and the API accepts calls from its origin: without the
+      # dashboard's address in TPS_SECURITY_CORS_ORIGINS on Render, the browser would
+      # block every call (docs/deployment.md).
+      - name: Check the dashboard
+        if: ${{ steps.present.outputs.present == 'true' }}
+        env:
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+          DEMO_URL: ${{ vars.DEMO_URL }}
+        run: |
+          origin="${DASHBOARD_URL%/}"
+          if ! curl --silent --show-error --fail --max-time 30 "${origin}/login" | grep -q '<title>TPS Dashboard</title>'; then
+            echo "::error title=Deploy::${origin}/login does not serve the dashboard."
+            exit 1
+          fi
+          allowed="$(curl --silent --show-error --max-time 60 --request OPTIONS \
+            --header "Origin: ${origin}" --header 'Access-Control-Request-Method: POST' \
+            --header 'Access-Control-Request-Headers: content-type' \
+            --dump-header - --output /dev/null "${DEMO_URL%/}/api/v1/auth/tokens" \
+            | grep -i '^access-control-allow-origin:' | cut -d' ' -f2- | tr -d '\r' || true)"
+          if [[ "${allowed}" != "${origin}" ]]; then
+            echo "::error title=Deploy::The API does not accept calls from ${origin}. Add it to TPS_SECURITY_CORS_ORIGINS on Render (docs/deployment.md)."
+            exit 1
+          fi
+          echo "The dashboard is live at ${origin}, and the API accepts its calls."
+
+      - name: Summary
+        if: ${{ always() }}
+        env:
+          OUTCOME: ${{ job.status }}
+          PRESENT: ${{ steps.present.outputs.present }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+        run: |
+          {
+            echo "## Dashboard"
+            echo
+            if [[ "${PRESENT}" == false ]]; then
+              echo "Version \`${VERSION}\` has no dashboard."
+            elif [[ "${OUTCOME}" == success ]]; then
+              echo "✅ The dashboard of \`${VERSION}\` is live at ${DASHBOARD_URL}."
+            else
+              echo "❌ The dashboard of \`${VERSION}\` was not deployed or failed its check; the API was deployed."
             fi
           } >> "${GITHUB_STEP_SUMMARY}"

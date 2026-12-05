@@ -179,6 +179,29 @@ Scanned in CI: the source code (CodeQL), new dependencies (dependency review), t
 production image (Trivy, on every push), and the running API (OWASP ZAP, weekly and on
 release pull requests). See [testing.md](testing.md#security-scans).
 
+## Browsers and CORS
+
+The dashboard ([frontend.md](frontend.md)) is served from another origin than the API,
+so a browser only lets it read TPS's answers if TPS allows that origin (CORS). The
+allowed origins are configured, never guessed
+([`DashboardCors`](../backend/src/main/java/io/github/kenercartagena/tps/identity/security/DashboardCors.java),
+pinned by `CorsTests`):
+
+- **None by default.** Without `TPS_SECURITY_CORS_ORIGINS`, no CORS header is ever sent.
+  The demo allows exactly the dashboard's address.
+- **Exact origins only**: `https://host[:port]`, no path, no wildcard. Anything else stops
+  the application at startup.
+- **Only what the dashboard uses**: `/api/**`, health and info. Never the simulator or the
+  API documentation.
+- **Methods `GET`, `POST`, `PUT`**, and only the request headers `Authorization`,
+  `Content-Type` and `Idempotency-Key`. The headers the dashboard reads are exposed:
+  `Location`, `Retry-After`, `Idempotent-Replayed`, `X-Request-Id`.
+- **No credentials (cookies).** The dashboard sends its token in the `Authorization`
+  header itself, so CSRF stays out of scope ([ADR 0014](adr/0014-react-dashboard.md)).
+- A browser request from any other origin is refused with `403`. Requests without an
+  `Origin` header (curl, scripts, servers) are not affected: CORS protects browser users,
+  it does not authenticate anyone.
+
 ## Audit trail
 
 Who did what, and when, outside the books, in an append-only table that nobody can
@@ -241,6 +264,7 @@ A `401` carries the RFC 6750 header `WWW-Authenticate: Bearer`, or
 | `tps.security.login.rate-limit.attempts` | `TPS_SECURITY_LOGIN_RATELIMIT_ATTEMPTS` | `20` |
 | `tps.security.login.rate-limit.period` | `TPS_SECURITY_LOGIN_RATELIMIT_PERIOD` | `1m` |
 | `tps.api.max-request-body` | `TPS_API_MAXREQUESTBODY` | `64KB` |
+| `tps.security.cors.origins` | `TPS_SECURITY_CORS_ORIGINS` | none: no browser origin may call the API ([above](#browsers-and-cors)) |
 | `server.forward-headers-strategy` | `SERVER_FORWARD_HEADERS_STRATEGY` | `none`; `native` behind a trusted proxy ([configuration.md](configuration.md#behind-a-reverse-proxy)) |
 | `tps.security.bootstrap.admin.username` | `TPS_SECURITY_BOOTSTRAP_ADMIN_USERNAME` | none |
 | `tps.security.bootstrap.admin.password` | `TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD` | none |
@@ -256,8 +280,9 @@ oversights:
 
 - **Tokens cannot be revoked.** A disabled user, or one whose role changed, keeps
   their current access until the token expires (at most 30 minutes).
-- **No refresh tokens.** Users log in again when the token expires. To be designed
-  with the dashboard (Phase 10).
+- **No refresh tokens.** Users log in again when the token expires; the dashboard warns
+  before it does. The design for later (an `HttpOnly` cookie, rotated on every use) is
+  recorded in [ADR 0014](adr/0014-react-dashboard.md).
 - **The login rate limit is per instance, in memory.** Several instances would need a
   shared store. Behind a reverse proxy it counts each client only when the proxy is
   trusted (`SERVER_FORWARD_HEADERS_STRATEGY=native`, [configuration.md](configuration.md#behind-a-reverse-proxy));

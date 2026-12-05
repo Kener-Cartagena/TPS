@@ -7,6 +7,10 @@
 
 tps:
   security:
+    cors:
+      # The dashboard's origin in CorsTests. Every test runs with it, so it does not need a
+      # Spring context of its own.
+      origins: https://dashboard.tps.test
     login:
       rate-limit:
         # Every test logs in from the same address, many times a minute. The limit itself

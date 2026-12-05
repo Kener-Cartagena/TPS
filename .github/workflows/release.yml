@@ -6,8 +6,8 @@
 # other (`needs`), each only if the one before passed:
 #
 #   release  1. checks the tag: its name is a version (vMAJOR.MINOR.PATCH), it points
-#               to a commit of `main`, and the backend's version at that commit is the
-#               same;
+#               to a commit of `main`, and the backend's and the dashboard's versions
+#               at that commit are the same;
 #            2. builds the backend's jar from that commit (main already passed every
 #               check, so the tests are not run again);
 #            3. creates the GitHub Release of the tag, with notes generated from the
@@ -19,7 +19,8 @@
 #               ghcr.io/<owner>/tps-backend:<version>, :<major>.<minor> and :latest;
 #            6. attests where it comes from (build provenance): a signed statement
 #               that this image was built by this workflow, from this commit.
-#   deploy   7. deploys that version to the public demo and checks it (deploy.yml).
+#   deploy   7. deploys that version to the public demo and checks it, then its
+#               dashboard to Vercel (deploy.yml).
 #
 # This is continuous DELIVERY: every merge to main is releasable, and a person decides
 # when, by pushing the tag. (Continuous DEPLOYMENT would deploy every merge by itself.)
@@ -112,7 +113,7 @@ jobs:
           cache: maven
 
       # The tag v0.8.0 must be the commit whose pom.xml says 0.8.0 ("chore: release
-      # v0.8.0"), not a -SNAPSHOT.
+      # v0.8.0"), not a -SNAPSHOT; and so must frontend/package.json, from 1.0.0.
       - name: Check the backend version
         id: version
         working-directory: backend
@@ -120,6 +121,11 @@ jobs:
           version="$(./mvnw -B -q -ntp help:evaluate -Dexpression=project.version -DforceStdout)"
           if [[ "${version}" != "${TAG#v}" ]]; then
             echo "::error title=Release::backend/pom.xml has version ${version} at ${TAG}; expected ${TAG#v}."
+            exit 1
+          fi
+          dashboard="$(node -p "require('../frontend/package.json').version")"
+          if [[ "${dashboard}" != "${version}" ]]; then
+            echo "::error title=Release::frontend/package.json has version ${dashboard} at ${TAG}; expected ${version}."
             exit 1
           fi
           echo "VERSION=${version}" >> "${GITHUB_ENV}"

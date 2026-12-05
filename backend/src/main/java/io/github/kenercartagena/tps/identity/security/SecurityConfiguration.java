@@ -36,7 +36,9 @@ import org.springframework.security.web.header.writers.CrossOriginResourcePolicy
  *       protects.</li>
  *   <li><strong>CSRF disabled</strong>: CSRF abuses credentials the browser sends on its own
  *       (cookies). A bearer token is added explicitly by the client, so it does not apply.
- *       To be revisited if the dashboard (Phase 10) uses cookies.</li>
+ *       The dashboard sends its token the same way and uses no cookies (ADR 0014).</li>
+ *   <li><strong>CORS only for the dashboard's origins</strong>: {@link DashboardCors}, none
+ *       by default.</li>
  * </ul>
  *
  * <p>Every denied access is published as an event (recorded in the audit trail by
@@ -66,9 +68,11 @@ class SecurityConfiguration {
 
     @Bean
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http,
-            ProblemDetailsSecurityHandler problemDetailsHandler) {
+            ProblemDetailsSecurityHandler problemDetailsHandler, SecurityProperties properties) {
         http
                 .csrf(AbstractHttpConfigurer::disable)
+                // Answers preflights before authentication: they carry no token.
+                .cors(cors -> cors.configurationSource(DashboardCors.source(properties.cors())))
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)

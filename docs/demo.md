@@ -12,6 +12,7 @@ behaviour of the code.
 | | Public demo | Your computer |
 |---|---|---|
 | Start | Nothing to install: <https://tps-demo.onrender.com> | `docker compose --profile app up --build` ([README](../README.md#run-it)) |
+| Dashboard | <https://tps-dashboard-theta.vercel.app> | `npm run dev` in `frontend/` → <http://localhost:5173> ([frontend.md](frontend.md#run-it)) |
 | Swagger UI | <https://tps-demo.onrender.com/swagger-ui.html> | <http://localhost:8080/swagger-ui.html> |
 | Operator (moves money) | `operator.demo` / `operator-demo-password` | the same, once `scripts/demo.sh` created it |
 | Auditor (reads the books) | `auditor.demo` / `auditor-demo-password` | the same |
@@ -20,6 +21,12 @@ behaviour of the code.
 The public demo sleeps after 15 minutes without visitors: the first request then takes
 about a minute and a half. Everything in it is simulated, including the payment
 provider, and other visitors use it too.
+
+**In the dashboard:** pick the operator on the login page. Scenarios 2 to 6 can be
+followed there too: *Holders* (register, open accounts), *Operations* (deposit,
+transfer), a transaction's page (reverse it), *Payments* (a beneficiary account ending
+in `9002` is answered later, and the payment's page follows it until then). The
+dashboard sends the `Idempotency-Key` itself.
 
 **In Swagger UI:** open `POST /api/v1/auth/tokens` → *Try it out* → log in as the
 operator → copy `accessToken` → **Authorize** (top right) → paste it. Every operation

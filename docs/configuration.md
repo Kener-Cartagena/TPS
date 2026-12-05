@@ -30,6 +30,7 @@ Spring Boot maps an environment variable to a property by its name
 | `TPS_SECURITY_BOOTSTRAP_ADMIN_PASSWORD` | First start | **Yes** | Its password (at least 12 characters) |
 | `TPS_PAYMENTS_PROVIDER_API_KEY` | Yes | **Yes** | The key TPS presents to the payment provider, for payments and statements |
 | `TPS_SIMULATOR_API_KEY` | Yes | **Yes** | The key the simulated provider expects: the same value as above |
+| `TPS_SECURITY_CORS_ORIGINS` | With the dashboard | No | Origins whose pages may call the API from a browser, e.g. `https://tps-dashboard.vercel.app` (comma-separated; [security.md](security.md#browsers-and-cors)) |
 | `SERVER_FORWARD_HEADERS_STRATEGY` | Behind a proxy | No | `native` to trust `X-Forwarded-*` from the proxy ([below](#behind-a-reverse-proxy)) |
 | `PORT` | No | No | The port to listen on (default `8080`); hosting platforms set it |
 | `SPRING_PROFILES_ACTIVE` | No | No | `prod`, already set by the image |

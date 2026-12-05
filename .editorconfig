@@ -16,3 +16,7 @@ trim_trailing_whitespace = false
 
 [*.{cmd,bat}]
 end_of_line = crlf
+
+# The dashboard follows the JavaScript ecosystem's convention.
+[frontend/**.{ts,tsx,js,mjs,cjs,css,html}]
+indent_size = 2

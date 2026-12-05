@@ -13,10 +13,15 @@ reasoning behind it is recorded in
    git switch -c feature/<short-description>
    ```
 2. Make small, focused commits using [Conventional Commits](https://www.conventionalcommits.org/).
-3. Run the build locally before pushing:
+3. Run the build locally before pushing, for the side you changed:
    ```bash
    cd backend && ./mvnw verify
+   cd frontend && npm run check      # format, lint, types, tests with coverage
    ```
+   The dashboard's end-to-end tests need the backend running:
+   [docs/frontend.md](docs/frontend.md#tests).
+   After an API change, regenerate the dashboard's API types too
+   (`npm run api:types` in `frontend/`).
    If you changed the REST API on purpose (an endpoint, a field, an error code),
    update its reviewed snapshot and commit it with the change:
    ```bash
@@ -28,7 +33,8 @@ reasoning behind it is recorded in
    (or later with **Edit** next to its title). Fill in the PR template.
 5. Merge once the checks are green. Required: *Build and test*, *Build
    Docker image*, *Migration guard*, *API contract*, *Smoke test* and *Image
-   scan* (**Backend CI**), and on
+   scan* (**Backend CI**), *Frontend build and test* and *Frontend E2E*
+   (**Frontend CI**), and on
    `main` also *Branch policy* (**Branch policy**: only `develop` can be merged
    into `main`). Also review the **Security** workflow (*CodeQL* and
    *Dependency review*). On a pull request into `main` (a release), also read the
@@ -38,10 +44,14 @@ reasoning behind it is recorded in
    for a person: fix it first, or explain in the pull request why it can wait.
    The **Docs check** workflow (*Docs links*) checks the links and anchors between
    the documents; it is not required, but a broken link is fixed before merging.
+   A pull request only runs the checks of what it changes (a dashboard change skips
+   the backend's, a docs change runs only the docs check); a skipped required check
+   counts as passed. See [docs/ci-cd.md](docs/ci-cd.md#what-runs-for-each-change).
 6. When a phase is complete, release it:
    1. On a `release/vX.Y.Z` branch from `develop`, set the version in
-      `backend/pom.xml` to `X.Y.Z` (without `-SNAPSHOT`) and merge it into
-      `develop` through a pull request.
+      `backend/pom.xml` and `frontend/package.json` to `X.Y.Z` (without
+      `-SNAPSHOT`; `npm version X.Y.Z --no-git-tag-version` in `frontend/` updates
+      its lock file too) and merge it into `develop` through a pull request.
    2. Open a pull request from `develop` into `main` and merge it.
    3. Tag the merge commit on `main` with an annotated tag and push it:
       ```bash
@@ -50,19 +60,20 @@ reasoning behind it is recorded in
       git push origin vX.Y.Z
       ```
       The tag starts the **Release** workflow: it checks that the tag is on `main`
-      and matches the version in `backend/pom.xml`, builds the jar, and publishes
+      and matches the version in `backend/pom.xml` and `frontend/package.json`,
+      builds the jar, and publishes
       the GitHub Release with notes generated from the merged pull requests, the
       jar and the OpenAPI document. It then publishes the Docker image
       `ghcr.io/kener-cartagena/tps-backend:X.Y.Z` (scanned, with a provenance
       attestation) and deploys it to the public demo through the **Deploy**
       workflow, which waits for the new version and runs the demo scenarios
-      against it. For a tag pushed earlier, run it by hand: **Actions → Release →
+      against it, and then the dashboard to Vercel. For a tag pushed earlier, run it by hand: **Actions → Release →
       Run workflow**, with the tag (a manual run publishes but does not deploy).
       To deploy or roll back to any published version: **Actions → Deploy → Run
       workflow**. The demo itself is set up once, by hand:
       [docs/deployment.md](docs/deployment.md).
    4. The next phase starts by bumping `develop` to the next
-      `-SNAPSHOT` version (e.g. `0.6.0-SNAPSHOT`), in its first commit.
+      `-SNAPSHOT` version (e.g. `1.1.0-SNAPSHOT`) in both files, in its first commit.
 
 ## Branch names
 
@@ -123,7 +134,13 @@ by hyphens, e.g. `feature/phase-3-accounts-ledger`.
   (after committing).
 - Money is `shared.money.Money`, never `double`; amounts are moved only through
   ledger journal entries — see [docs/ledger.md](docs/ledger.md).
-- Formatting follows [.editorconfig](.editorconfig) (4 spaces, LF line endings).
+- Formatting follows [.editorconfig](.editorconfig) (4 spaces, LF line endings; 2
+  spaces in `frontend/`, where Prettier formats).
+- Dashboard code follows [docs/frontend.md](docs/frontend.md#how-the-code-is-organised):
+  one folder per feature, used by others only through its `index.ts`; every API call
+  through a TanStack Query hook of the feature's `api.ts`; every page tested through
+  the router, with the API answered by MSW — see
+  [ADR 0014](docs/adr/0014-react-dashboard.md).
 - Never commit secrets or `.env` files. Use `.env.example` for documented
   placeholders. GitHub's secret scanning with push protection is enabled for the
   repository (**Settings → Code security**): a push that contains a known kind of

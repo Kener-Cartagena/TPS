@@ -2,13 +2,16 @@
 
 How the public demo of TPS is deployed, how to set up the same deployment from scratch,
 and how to operate it: deploy, roll back, reset. Why it is built this way:
-[ADR 0013](adr/0013-deployment-and-continuous-delivery.md). Every variable mentioned here
+[ADR 0013](adr/0013-deployment-and-continuous-delivery.md), and for the dashboard
+[ADR 0014](adr/0014-react-dashboard.md). Every variable mentioned here
 is described in [configuration.md](configuration.md).
 
 ```
  git tag vX.Y.Z  →  release.yml  →  image on GHCR  →  deploy.yml  →  Render  ←→  Neon
-                                                         │
-                                                         └─ smoke test against the demo
+                                                         │              ▲
+                                                         │              │ API calls (CORS)
+                                                         ├─ smoke test against the demo
+                                                         └─ dashboard  →  Vercel
 ```
 
 | Piece | Service (free plan) | What it holds |
@@ -16,7 +19,8 @@ is described in [configuration.md](configuration.md).
 | Image | GitHub Container Registry: `ghcr.io/kener-cartagena/tps-backend` | Every released version, public |
 | Application | Render, a web service from that image, region *Virginia (US East)* | The running container and its environment variables |
 | Database | Neon, project `tps-demo`, PostgreSQL 18, region *AWS US East 1* | Database `tps` |
-| Pipeline settings | GitHub environment `production` | Deploy hook, demo URL and users |
+| Dashboard | Vercel (Hobby), project `tps-dashboard` | The built dashboard, served from a CDN |
+| Pipeline settings | GitHub environment `production` | Deploy hook, demo URL and users, Vercel token and ids |
 
 ## Set it up from scratch
 
@@ -72,6 +76,7 @@ workspace, and running out suspends every free service in it.
    | `TPS_PAYMENTS_PROVIDER_API_KEY` | a new random value: `openssl rand -hex 24` |
    | `TPS_SIMULATOR_API_KEY` | the same value |
    | `SERVER_FORWARD_HEADERS_STRATEGY` | `native` |
+   | `TPS_SECURITY_CORS_ORIGINS` | the dashboard's address, from step 5 (e.g. `https://tps-dashboard.vercel.app`); until then, leave it out |
 
    Keep the bootstrap variables: they are ignored while users exist, and they recreate
    the administrator after a [reset](#reset-the-demo).
@@ -110,19 +115,59 @@ workspace, and running out suspends every free service in it.
    the version, waits for it, creates the demo users (`operator.demo`, `auditor.demo`)
    and runs every demo scenario against it. From now on, every release deploys itself.
 
+### 5. The dashboard (Vercel)
+
+From version 1.0.0, a release also deploys the dashboard, after the API
+([frontend.md](frontend.md)). Vercel's free Hobby plan is enough.
+
+1. Sign up at <https://vercel.com> with the GitHub account (plan **Hobby**).
+2. Create the project from the command line, in `frontend/` (it asks to log in the first
+   time):
+   ```bash
+   npx vercel@68.6.0 link --project tps-dashboard
+   ```
+   Answer *yes* to create it. It writes `frontend/.vercel/project.json` (ignored by Git)
+   with `orgId` and `projectId`. The project is not connected to the repository on
+   purpose: GitHub Actions builds and publishes it (`vercel.json` also turns Git builds
+   off).
+3. The project's address: Vercel → the project → **Settings** → **Domains**, e.g.
+   `https://tps-dashboard.vercel.app`, or with a suffix when that name is taken (the
+   demo's is `https://tps-dashboard-theta.vercel.app`).
+4. A token for GitHub Actions: Vercel → **Account Settings** → **Tokens** → create one
+   (name `tps-github-actions`, scope: your account, with an expiration date).
+5. GitHub → **Settings** → **Environments** → `production`:
+
+   | Kind | Name | Value |
+   |---|---|---|
+   | Secret | `VERCEL_TOKEN` | the token of step 4 |
+   | Secret | `VERCEL_ORG_ID` | `orgId` of `.vercel/project.json` |
+   | Secret | `VERCEL_PROJECT_ID` | `projectId` of `.vercel/project.json` |
+   | Variable | `DASHBOARD_URL` | the address of step 3 (no trailing `/`) |
+
+6. Render → the service → **Environment** → add `TPS_SECURITY_CORS_ORIGINS` with the
+   same address. Saving restarts the service. Without it the browser blocks every call
+   of the dashboard, and the deploy's last check fails saying so.
+7. Deploy: release a version, or **Actions** → **Deploy** → **Run workflow** with the
+   current version (1.0.0 or later). The *Deploy the dashboard* job builds it from the
+   version's tag, publishes it, and checks that the page is served and the API accepts
+   its origin.
+
 ## Operate it
 
 ### Deploy a release
 
 Push the tag (CONTRIBUTING.md, step 6). The Release run shows three jobs: *Publish
-GitHub Release*, *Publish Docker image*, *Deploy*. The Deploy job's summary has the
+GitHub Release*, *Publish Docker image*, *Deploy* (two steps: *Deploy to the demo*, then
+*Deploy the dashboard*). The Deploy job's summary has the
 demo's link; the repository's **Deployments** page lists every deployment.
 
 ### Roll back
 
 **Actions** → **Deploy** → **Run workflow** → branch `main`, version: the previous one
-(e.g. `0.10.0`). Nothing is rebuilt: the platform runs the earlier image again, and the
-same checks run against it.
+(e.g. `1.0.0`). The image is not rebuilt: the platform runs the earlier image again, and
+the same checks run against it. The dashboard of that version is built again from its
+tag and published (versions before 1.0.0 have none: the job says so and leaves the
+current one).
 
 Database migrations only go forward. Rolling back works while the older version still
 fits the newer schema, which holds as long as migrations only add (tables, nullable
