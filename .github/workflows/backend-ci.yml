@@ -22,6 +22,11 @@
 #                    sends the findings to the Security tab, and fails on a CRITICAL
 #                    one that already has a fix.
 #
+# changes  -> which parts a pull request touches (.github/path-filters.yml): the other
+#             jobs run only if the backend changed (or its API snapshot, or the
+#             workflows); a pull request that only touches the dashboard or the docs
+#             skips them. On a push to develop or main, everything runs.
+#
 # build, docker and migrations run IN PARALLEL. api-contract has `needs: build`:
 # it waits for build, and only runs if build passed, because it uses a file build
 # produced. That is how jobs depend on each other, and how they pass files: jobs
@@ -80,10 +85,36 @@ concurrency:
 
 # ---- Jobs: WHAT runs ---------------------------------------------------------
 jobs:
+  # Which parts the pull request touches (.github/path-filters.yml). The jobs below run
+  # only if the backend changed; on a push to develop or main, everything runs. A job
+  # skipped this way counts as passed for a required check.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Reading the files a pull request changes goes through the GitHub API.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      backend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Find what changed
+        id: filter
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/path-filters.yml
+
   build:
     # This name is what you select as a "required status check" in branch
     # protection. Changing it means updating the protection rule too.
     name: Build and test
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest     # Free GitHub-hosted runner (Docker preinstalled)
     timeout-minutes: 15        # Kill stuck runs instead of waiting forever
 
@@ -166,6 +197,8 @@ jobs:
   docker:
     # Also a candidate for a required status check (see CONTRIBUTING.md).
     name: Build Docker image
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -197,6 +230,8 @@ jobs:
     # Candidate for a required status check: it protects every database that already
     # ran the merged migrations (see CONTRIBUTING.md).
     name: Migration guard
+    needs: changes
+    if: ${{ needs.changes.outputs.backend == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

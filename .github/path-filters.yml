@@ -1,0 +1,42 @@
+# =============================================================================
+# Path filters — which parts of the repository a pull request changes.
+#
+# Read by the `changes` job of each workflow (dorny/paths-filter): a job runs only if
+# its area changed, so a change to the dashboard does not run the backend's twenty
+# minutes of checks, and a typo fixed in the docs runs only the docs check.
+#
+# On a push to develop or main, a tag, or a manual run, everything runs regardless:
+# what lands on a protected branch is always checked whole. A change to .github runs
+# everything too: a workflow or a script of the checks changed, so all of them are
+# checked with it.
+#
+# A job skipped because its area did not change counts as passed for a required check.
+# =============================================================================
+
+# The Spring Boot backend, its image, and what the smoke test runs.
+backend:
+  - 'backend/**'
+  - 'docker-compose.yml'
+  - '.env.example'
+  - 'scripts/**'
+  # The API contract job compares the snapshot with what the code generates.
+  - 'docs/api/openapi.json'
+  - '.github/**'
+
+# The React dashboard.
+frontend:
+  - 'frontend/**'
+  # Its API types are generated from the snapshot, and a test reads the roles.
+  - 'docs/api/openapi.json'
+  - 'backend/src/main/java/io/github/kenercartagena/tps/identity/domain/Role.java'
+  - '.github/**'
+
+# The documents: their links are checked.
+docs:
+  - '**/*.md'
+  - 'docs/**'
+  - '.github/**'
+
+# The workflows and their scripts (CodeQL analyzes them as the `actions` language).
+workflows:
+  - '.github/**'

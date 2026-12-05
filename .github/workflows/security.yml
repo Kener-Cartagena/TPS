@@ -44,9 +44,50 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Which languages to analyze: on a pull request, those of the parts it touches
+  # (.github/path-filters.yml); on a push, the weekly run or a manual one, all of them.
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      languages: ${{ steps.languages.outputs.languages }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Find what changed
+        id: filter
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: .github/path-filters.yml
+
+      # A JSON list for the matrix below, e.g. ["javascript-typescript"].
+      - name: Choose the languages
+        id: languages
+        env:
+          ALL: ${{ github.event_name != 'pull_request' }}
+          BACKEND: ${{ steps.filter.outputs.backend }}
+          FRONTEND: ${{ steps.filter.outputs.frontend }}
+          WORKFLOWS: ${{ steps.filter.outputs.workflows }}
+        run: |
+          languages=()
+          if [[ "${ALL}" == true || "${BACKEND}" == true ]]; then languages+=('"java-kotlin"'); fi
+          if [[ "${ALL}" == true || "${FRONTEND}" == true ]]; then languages+=('"javascript-typescript"'); fi
+          if [[ "${ALL}" == true || "${WORKFLOWS}" == true ]]; then languages+=('"actions"'); fi
+          list="$(IFS=,; echo "${languages[*]}")"
+          echo "languages=[${list}]" >> "${GITHUB_OUTPUT}"
+          echo "Languages to analyze: [${list}]"
+
   codeql:
     # With a matrix, GitHub shows one check per entry, e.g. "CodeQL (java-kotlin)".
     name: CodeQL (${{ matrix.language }})
+    needs: changes
+    if: ${{ needs.changes.outputs.languages != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -58,15 +99,16 @@ jobs:
       # Keep analyzing the other language even if one entry fails.
       fail-fast: false
       matrix:
-        # java-kotlin: the backend. actions: the workflow files in .github/workflows.
-        language: [java-kotlin, actions]
+        # java-kotlin: the backend. javascript-typescript: the dashboard. actions: the
+        # workflow files in .github/workflows. Only those the changes job chose.
+        language: ${{ fromJSON(needs.changes.outputs.languages) }}
 
     steps:
       - name: Check out code
         uses: actions/checkout@v7
 
-      # build-mode none: CodeQL reads the Java source directly, without compiling it.
-      # Faster, and it does not depend on the Java version or the Maven build.
+      # build-mode none: CodeQL reads the source directly, without compiling it. Faster,
+      # and it does not depend on the Java version, the Maven build or npm.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
