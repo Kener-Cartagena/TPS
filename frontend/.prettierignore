@@ -1,0 +1,4 @@
+# Generated from docs/api/openapi.json by tools/api-types (npm run api:types)
+src/shared/api/generated/
+package-lock.json
+tools/api-types/package-lock.json
